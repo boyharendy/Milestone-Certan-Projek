@@ -14,7 +14,7 @@ from typing import Optional, Dict, Any
 from dotenv import load_dotenv
 
 # Muat file .env jika ada
-load_dotenv()
+load_dotenv(override=True)
 
 # Coba import Google GenAI SDK (jika terinstall di env)
 try:
@@ -25,22 +25,40 @@ except ImportError:
     GENAI_AVAILABLE = False
 
 
+_PLACEHOLDER_KEYS = {"your_api_key_here", "replace_with_your_key", "changeme"}
+_FALLBACK_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash")
+
+
 class AIService:
     """Service AI fleksibel dengan dukungan Gemini API dan Offline/Local Fallback."""
 
     def __init__(self, api_key: Optional[str] = None, model_name: Optional[str] = None):
         # Ambil API key dari parameter atau environment variable
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY", "").strip()
-        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        if api_key is not None:
+            self.api_key = api_key.strip()
+        else:
+            self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self.model_name = (model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")).strip()
         
         self.client = None
         self.mode = "OFFLINE_HEURISTIC"  # Default fallback
         self._init_client()
 
+    @staticmethod
+    def _is_valid_api_key(key: str) -> bool:
+        return bool(key) and key.lower() not in _PLACEHOLDER_KEYS
+
+    def _candidate_models(self) -> list[str]:
+        candidates: list[str] = []
+        for candidate in (self.model_name, *_FALLBACK_GEMINI_MODELS):
+            if candidate and candidate not in candidates:
+                candidates.append(candidate)
+        return candidates
+
     def _init_client(self):
         """Inisialisasi klien AI berdasarkan ketersediaan key dan library."""
         # 1. Cek apakah Gemini Cloud bisa digunakan
-        if GENAI_AVAILABLE and self.api_key and not self.api_key.startswith("AQ."):
+        if GENAI_AVAILABLE and self._is_valid_api_key(self.api_key):
             try:
                 self.client = genai.Client(api_key=self.api_key)
                 self.mode = "GEMINI_ONLINE"
@@ -67,17 +85,28 @@ class AIService:
 
     def generate(self, prompt: str, system_instruction: str = "") -> str:
         """Menghasilkan teks respons AI secara adaptif sesuai mode yang aktif."""
-        # Prioritas 1: Google Gemini Online
+        # Prioritas 1: Google Gemini Online dengan fallback model otomatis pada error 404/503
         if self.mode == "GEMINI_ONLINE" and self.client:
-            try:
-                full_prompt = f"{system_instruction}\n\n{prompt}" if system_instruction else prompt
-                response = self.client.models.generate_content(
-                    model=self.model_name,
-                    contents=full_prompt
-                )
-                return response.text
-            except Exception as e:
-                print(f"\n[AI Warning] Panggilan Gemini Online gagal ({e}). Beralih otomatis ke Fallback...")
+            full_prompt = f"{system_instruction}\n\n{prompt}" if system_instruction else prompt
+            last_error: Optional[Exception] = None
+            for candidate_model in self._candidate_models():
+                try:
+                    response = self.client.models.generate_content(
+                        model=candidate_model,
+                        contents=full_prompt,
+                    )
+                    self.model_name = candidate_model
+                    return response.text or ""
+                except Exception as e:
+                    last_error = e
+                    err_text = str(e)
+                    if any(
+                        tok in err_text
+                        for tok in ("404", "503", "504", "NOT_FOUND", "UNAVAILABLE", "DEADLINE_EXCEEDED")
+                    ):
+                        continue
+                    break
+            print(f"\n[AI Warning] Panggilan Gemini Online gagal ({last_error}). Beralih otomatis ke Fallback...")
 
         # Prioritas 2: Ollama Local (Jika teman menginstall model lokal di sistem global)
         if self.mode == "OLLAMA_LOCAL" or self._check_ollama_alive():
