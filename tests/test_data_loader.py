@@ -118,3 +118,9 @@ def test_validate_warns_when_points_overlap(caplog):
     with caplog.at_level("WARNING"):
         validate_locations((), (twin_a, twin_b))
     assert "salah koordinat" in caplog.text
+
+
+def test_default_danger_points_include_five_locations_with_lampulo():
+    ids = {loc.id for loc in DANGER_POINTS}
+    assert len(DANGER_POINTS) >= 5
+    assert {"Ulee_Lheue", "Lampulo", "Peunayong", "Cut_Mutia", "Gampong_Pande"}.issubset(ids)

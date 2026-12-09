@@ -6,7 +6,9 @@ Menyediakan pipeline pemrosesan teks dokumen:
 - Inferensi metadata (tipe dokumen, judul, jumlah halaman, statistik kata).
 """
 
+from collections import Counter
 from dataclasses import dataclass
+import math
 from pathlib import Path
 import re
 import unicodedata
@@ -46,6 +48,75 @@ class ParsedDocument:
     full_clean_text: str
 
 
+_NOISE_LINE_PATTERNS = (
+    re.compile(r"^\d{1,4}$"),
+    re.compile(r"^[-–—]\s*\d{1,4}\s*[-–—]$"),
+    re.compile(r"^[ivxlcdmIVXLCDM]{1,6}$"),
+    re.compile(r"^[IVX]{1,4}-\d{1,3}$"),
+    re.compile(r"^(?:hal(?:aman)?\.?\s*)\d{1,4}$", re.IGNORECASE),
+    re.compile(r"^[^\w]+$"),
+)
+
+
+def _is_noise_line(line: str) -> bool:
+    """Mengidentifikasi baris noise seperti nomor halaman berdiri sendiri atau artefak simbol OCR."""
+    stripped = line.strip()
+    if not stripped:
+        return False
+    return any(pattern.match(stripped) for pattern in _NOISE_LINE_PATTERNS)
+
+
+def _normalize_chrome_signature(line: str) -> str:
+    """Menormalisasi header/footer kandidat dengan mengganti angka menjadi '#' agar pola berulang terdeteksi."""
+    return re.sub(r"\d+", "#", line.strip().lower())
+
+
+def strip_running_headers_footers(
+    pages_texts: List[str],
+    min_pages: int = 3,
+    min_ratio: float = 0.5,
+) -> List[str]:
+    """Menghapus header dan footer yang berulang pada sebagian besar halaman dokumen."""
+    if len(pages_texts) < min_pages:
+        return list(pages_texts)
+
+    top_counter: Counter[str] = Counter()
+    bottom_counter: Counter[str] = Counter()
+    split_pages: List[List[str]] = []
+
+    for page_text in pages_texts:
+        non_empty = [ln for ln in page_text.splitlines() if ln.strip()]
+        split_pages.append(page_text.splitlines())
+        if non_empty:
+            top_sig = _normalize_chrome_signature(non_empty[0])
+            bottom_sig = _normalize_chrome_signature(non_empty[-1])
+            if len(top_sig) <= 120:
+                top_counter[top_sig] += 1
+            if len(non_empty) > 1 and len(bottom_sig) <= 120:
+                bottom_counter[bottom_sig] += 1
+
+    threshold = max(min_pages, math.ceil(len(pages_texts) * min_ratio))
+    repeated_tops = {sig for sig, cnt in top_counter.items() if cnt >= threshold}
+    repeated_bottoms = {sig for sig, cnt in bottom_counter.items() if cnt >= threshold}
+
+    cleaned_pages: List[str] = []
+    for lines in split_pages:
+        non_empty_indices = [i for i, ln in enumerate(lines) if ln.strip()]
+        drop_indices = set()
+        if non_empty_indices:
+            first_idx = non_empty_indices[0]
+            last_idx = non_empty_indices[-1]
+            if _normalize_chrome_signature(lines[first_idx]) in repeated_tops:
+                drop_indices.add(first_idx)
+            if last_idx != first_idx and _normalize_chrome_signature(lines[last_idx]) in repeated_bottoms:
+                drop_indices.add(last_idx)
+
+        kept = [ln for i, ln in enumerate(lines) if i not in drop_indices]
+        cleaned_pages.append(re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip())
+
+    return cleaned_pages
+
+
 def clean_text(text: Optional[str]) -> str:
     """Membersihkan teks mentah hasil ekstraksi PDF.
 
@@ -54,7 +125,7 @@ def clean_text(text: Optional[str]) -> str:
     2. Normalisasi Unicode (NFKC).
     3. Menghapus karakter unprintable dan control characters (kecuali newline & tab).
     4. Menyambung kata yang terpotong tanda hubung di akhir baris (hyphenation).
-    5. Menghilangkan spasi dan tab berlebih pada tiap baris.
+    5. Menghilangkan spasi/tab berlebih serta baris noise nomor halaman/simbol OCR.
     6. Menjaga batas paragraf (maksimal dua baris baru berurutan).
     """
     if not text:
@@ -72,8 +143,13 @@ def clean_text(text: Optional[str]) -> str:
     # 4. Perbaiki kata bersambung akibat pemenggalan baris: pe-\nrencanaan -> perencanaan
     cleaned = re.sub(r"(\b\w+)-\s*\n\s*(\w+\b)", r"\1\2", cleaned)
 
-    # 5. Bersihkan spasi/tab horizontal ganda per baris
-    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in cleaned.split("\n")]
+    # 5. Bersihkan spasi/tab horizontal ganda per baris dan buang baris noise
+    lines = []
+    for raw_line in cleaned.split("\n"):
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
+        if _is_noise_line(line):
+            continue
+        lines.append(line)
 
     # 6. Gabungkan kembali baris, membatasi maksimal 2 newline berturut-turut
     merged = "\n".join(lines)
@@ -124,13 +200,15 @@ class PDFParser:
             raise ValueError(f"Harus berupa file PDF: {path}")
 
         reader = PdfReader(str(path))
+        raw_pages = [page.extract_text() or "" for page in reader.pages]
+        precleaned_pages = [clean_text(raw) for raw in raw_pages]
+        stripped_pages = strip_running_headers_footers(precleaned_pages)
+
         extracted_pages: List[ExtractedPage] = []
         full_text_parts: List[str] = []
         total_words = 0
 
-        for idx, page in enumerate(reader.pages):
-            raw = page.extract_text() or ""
-            clean = clean_text(raw)
+        for idx, (raw, clean) in enumerate(zip(raw_pages, stripped_pages)):
             words = len(clean.split()) if clean else 0
             total_words += words
 

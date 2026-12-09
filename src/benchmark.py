@@ -79,6 +79,48 @@ def _make_scenario_matrix(
     return result, synthetic_count
 
 
+def _execute_ga_trials(
+    matrix_path: Path,
+    *,
+    num_trucks: int,
+    repeats: int,
+    seed: int,
+    population_size: int,
+    generations: int,
+    truck_capacity: int,
+    mutation_rate: float = 0.1,
+) -> tuple[list[float], list[float], list[list[float]], list[float], list[bool]]:
+    """Run repeated GA trials and return raw runtimes, fitness, histories, penalties, and feasibility."""
+    trial_runtimes: list[float] = []
+    trial_best_fitness: list[float] = []
+    trial_histories: list[list[float]] = []
+    trial_penalties: list[float] = []
+    trial_feasible: list[bool] = []
+
+    for trial in range(repeats):
+        random.seed(seed + trial)
+        settings = GASettings(
+            num_trucks=num_trucks,
+            truck_capacity=truck_capacity,
+            pop_size=population_size,
+            generations=generations,
+            mutation_rate=mutation_rate,
+            tournament_size=min(5, population_size),
+            elitism_count=min(2, population_size - 1),
+        )
+        solver = TsunamiVRPGeneticAlgorithm(str(matrix_path), settings)
+
+        started = time.perf_counter()
+        result = solver.evolve()
+        trial_runtimes.append(time.perf_counter() - started)
+        trial_best_fitness.append(float(result["best_fitness"]))
+        trial_histories.append([float(item["best_fitness"]) for item in result["history"]])
+        trial_penalties.append(float(result["best_penalty"]))
+        trial_feasible.append(bool(result["is_feasible"]))
+
+    return trial_runtimes, trial_best_fitness, trial_histories, trial_penalties, trial_feasible
+
+
 def _run_scenario(
     matrix: dict[str, Any],
     *,
@@ -96,28 +138,15 @@ def _run_scenario(
     matrix_path = working_dir / f"{scenario_name}_matrix.json"
     matrix_path.write_text(json.dumps(matrix), encoding="utf-8")
 
-    trial_runtimes: list[float] = []
-    trial_best_fitness: list[float] = []
-    trial_histories: list[list[float]] = []
-
-    for trial in range(repeats):
-        random.seed(seed + trial)
-        settings = GASettings(
-            num_trucks=num_trucks,
-            truck_capacity=truck_capacity,
-            pop_size=population_size,
-            generations=generations,
-            mutation_rate=0.1,
-            tournament_size=min(5, population_size),
-            elitism_count=min(2, population_size - 1),
-        )
-        solver = TsunamiVRPGeneticAlgorithm(str(matrix_path), settings)
-
-        started = time.perf_counter()
-        result = solver.evolve()
-        trial_runtimes.append(time.perf_counter() - started)
-        trial_best_fitness.append(float(result["best_fitness"]))
-        trial_histories.append([float(item["best_fitness"]) for item in result["history"]])
+    trial_runtimes, trial_best_fitness, trial_histories, trial_penalties, trial_feasible = _execute_ga_trials(
+        matrix_path,
+        num_trucks=num_trucks,
+        repeats=repeats,
+        seed=seed,
+        population_size=population_size,
+        generations=generations,
+        truck_capacity=truck_capacity,
+    )
 
     mean_history = [
         statistics.fmean(history[generation] for history in trial_histories)
@@ -135,6 +164,8 @@ def _run_scenario(
         "stdev_runtime_seconds": statistics.stdev(trial_runtimes) if repeats > 1 else 0.0,
         "best_fitness_by_trial": trial_best_fitness,
         "mean_best_fitness": statistics.fmean(trial_best_fitness),
+        "mean_penalty": statistics.fmean(trial_penalties),
+        "feasibility_rate": sum(1 for f in trial_feasible if f) / len(trial_feasible),
         "mean_fitness_by_generation": mean_history,
     }
 
@@ -173,6 +204,101 @@ def _save_convergence_plot(results: list[dict[str, Any]], path: Path) -> None:
     plt.close(fig)
 
 
+def _save_sensitivity_plot(sweeps: dict[str, list[dict[str, Any]]], path: Path) -> None:
+    """Save 3-panel parameter sensitivity chart (fitness & feasibility rate)."""
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8))
+    specs = (
+        ("mutation_rate", "Mutation Rate", "#2a9d8f"),
+        ("population_size", "Population Size", "#264653"),
+        ("truck_capacity", "Kapasitas Truk", "#e76f51"),
+    )
+    for ax, (key, title, color) in zip(axes, specs):
+        entries = sweeps[key]
+        x_labels = [str(e["value"]) for e in entries]
+        fitness_vals = [e["mean_best_fitness"] for e in entries]
+        feas_vals = [e["feasibility_rate"] * 100.0 for e in entries]
+
+        bars = ax.bar(x_labels, fitness_vals, color=color, alpha=0.85, width=0.55)
+        max_fit = max(fitness_vals) if fitness_vals else 0.05
+        ax.set_ylim(0.0, max_fit * 1.28 if max_fit > 0 else 0.1)
+        ax.set_title(f"Sensitivitas: {title}", fontsize=11, fontweight="bold", pad=10)
+        ax.set_xlabel(title)
+        ax.set_ylabel("Mean Best Fitness")
+        ax.grid(axis="y", linestyle="--", alpha=0.35)
+        for bar, fit, feas in zip(bars, fitness_vals, feas_vals):
+            ax.annotate(
+                f"{fit:.4f}\n({feas:.0f}% feas)",
+                xy=(bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=7.5,
+            )
+    fig.suptitle("Analisis Sensitivitas Parameter & Batasan Genetic Algorithm", fontsize=12, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=180)
+    plt.close(fig)
+
+
+def run_sensitivity_analysis(
+    matrix_path: Path = DEFAULT_MATRIX_PATH,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    *,
+    repeats: int = 3,
+    seed: int = 42,
+    num_trucks: int = 5,
+    base_population_size: int = 50,
+    base_generations: int = 50,
+    base_truck_capacity: int = 600,
+    base_mutation_rate: float = 0.1,
+    mutation_rates: tuple[float, ...] = (0.05, 0.10, 0.20, 0.30),
+    population_sizes: tuple[int, ...] = (20, 50, 100),
+    truck_capacities: tuple[int, ...] = (300, 500, 600, 800),
+) -> dict[str, Any]:
+    """Evaluate GA sensitivity to mutation rate, population size, and truck capacity."""
+    matrix_file = Path(matrix_path)
+    _load_matrix(matrix_file)
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def _sweep(param_name: str, values: tuple[Any, ...]) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for val in values:
+            pop = int(val) if param_name == "population_size" else base_population_size
+            cap = int(val) if param_name == "truck_capacity" else base_truck_capacity
+            mut = float(val) if param_name == "mutation_rate" else base_mutation_rate
+            runtimes, fitnesses, _, penalties, feasibles = _execute_ga_trials(
+                matrix_file,
+                num_trucks=num_trucks,
+                repeats=repeats,
+                seed=seed,
+                population_size=pop,
+                generations=base_generations,
+                truck_capacity=cap,
+                mutation_rate=mut,
+            )
+            rows.append(
+                {
+                    "value": val,
+                    "mean_best_fitness": round(statistics.fmean(fitnesses), 8),
+                    "mean_penalty": round(statistics.fmean(penalties), 4),
+                    "feasibility_rate": round(sum(1 for f in feasibles if f) / len(feasibles), 4),
+                    "mean_runtime_seconds": round(statistics.fmean(runtimes), 6),
+                }
+            )
+        return rows
+
+    sweeps = {
+        "mutation_rate": _sweep("mutation_rate", mutation_rates),
+        "population_size": _sweep("population_size", population_sizes),
+        "truck_capacity": _sweep("truck_capacity", truck_capacities),
+    }
+    plot_path = out_dir / "benchmark_sensitivity.png"
+    _save_sensitivity_plot(sweeps, plot_path)
+    return {"sweeps": sweeps, "plot_path": str(plot_path)}
+
+
 def run_benchmarks(
     matrix_path: Path = DEFAULT_MATRIX_PATH,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
@@ -182,12 +308,14 @@ def run_benchmarks(
     population_size: int = 50,
     generations: int = 50,
     truck_capacity: int = 600,
+    include_sensitivity: bool = True,
 ) -> dict[str, Any]:
     """Run the rubric's small and large scenarios and save plots and JSON."""
     if repeats < 1 or population_size < 2 or generations < 1 or truck_capacity < 1:
         raise ValueError("repeats/generations/truck_capacity must be positive; population_size must be at least 2")
 
-    source = _load_matrix(Path(matrix_path))
+    resolved_matrix = Path(matrix_path)
+    source = _load_matrix(resolved_matrix)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -215,8 +343,27 @@ def run_benchmarks(
                 )
             )
 
+    sensitivity = (
+        run_sensitivity_analysis(
+            matrix_path=resolved_matrix,
+            output_dir=output_dir,
+            repeats=repeats,
+            seed=seed,
+            base_population_size=population_size,
+            base_generations=generations,
+            base_truck_capacity=truck_capacity,
+        )
+        if include_sensitivity
+        else None
+    )
+
+    try:
+        display_matrix = str(resolved_matrix.resolve().relative_to(PROJECT_ROOT))
+    except ValueError:
+        display_matrix = str(resolved_matrix)
+
     summary = {
-        "source_matrix": str(Path(matrix_path)),
+        "source_matrix": display_matrix,
         "source": source.get("source", "unspecified"),
         "seed": seed,
         "population_size": population_size,
@@ -229,6 +376,7 @@ def run_benchmarks(
             "are for scale testing, not real-location route claims."
         ),
         "results": results,
+        "sensitivity_analysis": sensitivity["sweeps"] if sensitivity else None,
     }
     (output_dir / "benchmark_results.json").write_text(
         json.dumps(summary, indent=2, allow_nan=True), encoding="utf-8"

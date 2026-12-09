@@ -31,6 +31,16 @@ class BaseEmbeddingService(ABC):
         """Dimensi vektor keluaran."""
         pass
 
+    @property
+    def model_identifier(self) -> str:
+        """Nama identitas model embedding untuk metadata koleksi."""
+        return type(self).__name__
+
+    @property
+    def declared_dimension(self) -> int:
+        """Dimensi vektor tanpa memaksa pemuatan bobot model saat belum dimuat."""
+        return self.dimension
+
 
 class SentenceTransformerEmbeddingService(BaseEmbeddingService):
     """Layanan embedding menggunakan pustaka sentence-transformers.
@@ -40,6 +50,13 @@ class SentenceTransformerEmbeddingService(BaseEmbeddingService):
     - Dimensi output: 384 dimensi.
     - Cepat, akurat, dan ringan untuk inferensi CPU/GPU lokal.
     """
+
+    _KNOWN_DIMENSIONS = {
+        "paraphrase-multilingual-MiniLM-L12-v2": 384,
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": 384,
+        "all-MiniLM-L6-v2": 384,
+        "sentence-transformers/all-MiniLM-L6-v2": 384,
+    }
 
     def __init__(
         self,
@@ -54,11 +71,17 @@ class SentenceTransformerEmbeddingService(BaseEmbeddingService):
         self._dimension: Optional[int] = None
 
     def _load_model(self):
-        """Lazy loading model untuk efisiensi memori."""
+        """Lazy loading model dengan fallback cache offline bila jaringan tidak tersedia."""
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self.model_name, device=self._device)
+            try:
+                self._model = SentenceTransformer(self.model_name, device=self._device)
+            except OSError:
+                self._model = SentenceTransformer(
+                    self.model_name, device=self._device, local_files_only=True
+                )
+
             if hasattr(self._model, "get_embedding_dimension"):
                 self._dimension = self._model.get_embedding_dimension()
             else:
@@ -89,6 +112,14 @@ class SentenceTransformerEmbeddingService(BaseEmbeddingService):
         self._load_model()
         return self._dimension or 384
 
+    @property
+    def model_identifier(self) -> str:
+        return self.model_name
+
+    @property
+    def declared_dimension(self) -> int:
+        return self._dimension or self._KNOWN_DIMENSIONS.get(self.model_name, 384)
+
 
 class DummyEmbeddingService(BaseEmbeddingService):
     """Layanan embedding tiruan untuk pengujian unit yang cepat dan deterministik."""
@@ -117,4 +148,8 @@ class DummyEmbeddingService(BaseEmbeddingService):
     @property
     def dimension(self) -> int:
         return self._dim
+
+    @property
+    def model_identifier(self) -> str:
+        return f"dummy-{self._dim}d"
 

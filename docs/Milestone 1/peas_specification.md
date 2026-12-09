@@ -53,3 +53,15 @@ Ruang keadaan dimodelkan sebagai graf dengan node yang mewakili titik, persimpan
 ### Multi-agent
 Terdapat banyak warga yang bergerak secara bersamaan dan saling memengaruhi. Kepadatan jalur dipengaruhi oleh keputusan kolektif banyak individu, sementara petugas lapangan BPBD juga mengambil tindakan dalam lingkungan yang sama. Oleh karena itu, tugas ini memiliki karakter multi-agent.
 
+## 6. Pemetaan Target Operasional vs Implementasi Prototipe Milestone 1
+
+Untuk menjaga kesesuaian antara desain konseptual PEAS dengan sistem yang diimplementasikan di Milestone 1 (`src/graph_model.py`, `src/search.py`, `src/heuristics.py`), berikut batasan realisasi per komponen:
+
+| Unsur PEAS | Target Operasional Penuh (Visi Sistem) | Realisasi Konkret pada Prototipe Milestone 1 |
+| :--- | :--- | :--- |
+| **Performance (P)** | Waktu evakuasi aktual, jumlah warga selamat, minimisasi jarak & risiko, distribusi beban jalur. | Minimisasi total biaya operasional jalur $C(u,v) = d \cdot (1+r) \cdot (1+c)$, kesetaraan optimalitas A\* vs UCS, dan efisiensi *nodes expanded*. |
+| **Environment (E)** | Jaringan jalan Banda Aceh *live*, feed BMKG, sensor kondisi & kepadatan *real-time*. | Graf statis terarah 15 simpul & 40 *edge* (`EvacuationGraph`), merepresentasikan *snapshot* kondisi jalan pada satu waktu evaluasi. |
+| **Actuators (A)** | Aplikasi navigasi warga, *rerouting* otomatis, alert petugas lapangan. | Keluaran CLI & visualisasi PNG (`output/*.png`) berisi jalur optimal, rincian segmen, dan perbandingan metrik bagi operator BPBD. |
+| **Sensors (S)** | GPS warga, sensor IoT lalu lintas, API BMKG, okupansi shelter *real-time*. | Parameter input terstruktur pada objek `Node` dan `Edge` (`distance_km`, `risk_factor`, `congestion_factor`, `is_passable`, `capacity`). |
+
+

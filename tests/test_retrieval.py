@@ -230,3 +230,47 @@ class TestSemanticRetriever:
         assert res_hyb.mode == SearchMode.HYBRID
         assert res_hyb.status == QueryStatus.ACCEPTED
         assert len(res_hyb.items) > 0
+
+    def test_lexical_and_hybrid_search_find_exact_keyword_across_full_corpus(
+        self, tmp_path
+    ):
+        """Mode LEXICAL dan HYBRID harus mencari ke seluruh korpus (BM25), tidak terpotong top-15 dense."""
+        emb = DummyEmbeddingService(dimension=64)
+        chunks = [
+            DocumentChunk(
+                chunk_id=f"filler_{i}",
+                text=f"Dokumen umum penanggulangan bencana alam wilayah Aceh nomor registrasi {i} tentang logistik.",
+                source_file="dokumen_umum.pdf",
+                doc_title="Dokumen Umum",
+                doc_type="Dokumen_Umum",
+                page_number=1,
+                chunk_index=i,
+                char_count=90,
+                word_count=12,
+            )
+            for i in range(25)
+        ]
+        target_chunk = DocumentChunk(
+            chunk_id="needle_chunk",
+            text="Protokol khusus kode_unik_sirine_uleelheue diaktifkan oleh petugas piket Pusdalops BPBD.",
+            source_file="sop_ulee_lheue.pdf",
+            doc_title="SOP Ulee Lheue",
+            doc_type="SOP_Operasional",
+            page_number=3,
+            chunk_index=25,
+            char_count=88,
+            word_count=11,
+        )
+        chunks.append(target_chunk)
+
+        store = VectorStore(persist_dir=str(tmp_path), embedding_service=emb)
+        store.add_chunks(chunks)
+        retriever = SemanticRetriever(vector_store=store, threshold=0.10)
+
+        res_lex = retriever.retrieve("kode_unik_sirine_uleelheue", top_k=3, mode=SearchMode.LEXICAL)
+        assert res_lex.status == QueryStatus.ACCEPTED
+        assert res_lex.items[0].chunk_id == "needle_chunk"
+
+        res_hyb = retriever.retrieve("kode_unik_sirine_uleelheue", top_k=3, mode=SearchMode.HYBRID)
+        assert res_hyb.status == QueryStatus.ACCEPTED
+        assert any(item.chunk_id == "needle_chunk" for item in res_hyb.items)

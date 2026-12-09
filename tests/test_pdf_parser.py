@@ -48,6 +48,29 @@ class TestTextCleaner:
         assert clean_text("   \n\t  ") == ""
         assert clean_text(None) == ""
 
+    def test_clean_text_strips_standalone_page_numbers_and_ocr_noise(self):
+        raw = "- 2 -\nIV-12\nPasal 1 menjelaskan rencana penanggulangan bencana tahun 2023.\n15\niii\n~"
+        cleaned = clean_text(raw)
+        assert "Pasal 1 menjelaskan rencana penanggulangan bencana tahun 2023." in cleaned
+        lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+        assert lines == ["Pasal 1 menjelaskan rencana penanggulangan bencana tahun 2023."]
+
+    def test_strip_running_headers_footers_removes_repeated_chrome(self):
+        from src.knowledge_base.pdf_parser import strip_running_headers_footers
+
+        pages = [
+            "PEMERINTAH ACEH - SOP TSUNAMI\nIsi halaman satu tentang sirene peringatan dini.\nHalaman 1",
+            "PEMERINTAH ACEH - SOP TSUNAMI\nIsi halaman dua tentang rute evakuasi pesisir.\nHalaman 2",
+            "PEMERINTAH ACEH - SOP TSUNAMI\nIsi halaman tiga tentang koordinasi Pusdalops.\nHalaman 3",
+            "PEMERINTAH ACEH - SOP TSUNAMI\nIsi halaman empat tentang shelter TES.\nHalaman 4",
+        ]
+        cleaned_pages = strip_running_headers_footers(pages)
+        assert len(cleaned_pages) == 4
+        for idx, page in enumerate(cleaned_pages, start=1):
+            assert "PEMERINTAH ACEH - SOP TSUNAMI" not in page
+            assert f"Halaman {idx}" not in page
+            assert "Isi halaman" in page
+
 
 class TestMetadataInference:
     """Pengujian untuk inferensi metadata dokumen dari nama file."""

@@ -21,6 +21,8 @@ class ChunkingConfig:
     chunk_size: int = 700
     # ~120 karakter (~17% overlap): mempertahankan konteks klausa/kalimat pada perbatasan chunk
     chunk_overlap: int = 120
+    # Batas minimum karakter agar fragmen noise tidak masuk ke basis data vektor
+    min_chunk_chars: int = 50
     # Hierarki pemisah dari level terstruktur ke level kata
     separators: Tuple[str, ...] = field(
         default=(
@@ -43,6 +45,10 @@ class ChunkingConfig:
             raise ValueError(
                 f"chunk_overlap harus lebih kecil dari chunk_size ({self.chunk_overlap} >= {self.chunk_size})"
             )
+        if self.min_chunk_chars < 0 or self.min_chunk_chars >= self.chunk_size:
+            raise ValueError(
+                f"min_chunk_chars harus di rentang [0, chunk_size), dapat: {self.min_chunk_chars}"
+            )
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,22 @@ class DocumentChunk:
     chunk_index: int
     char_count: int
     word_count: int
+    section_heading: str = ""
+
+
+_HEADING_PATTERN = re.compile(
+    r"^(?:BAB\s+[IVXLC0-9]+.*|Pasal\s+\d+.*|Bagian\s+\w+.*|LAMPIRAN.*|\d+(?:\.\d+)+\s+[A-Z].*)$",
+    re.IGNORECASE,
+)
+
+
+def extract_section_heading(text: str) -> str:
+    """Mengekstrak judul bagian/bab/pasal pertama yang terdeteksi dari teks halaman atau chunk."""
+    for line in text.splitlines():
+        candidate = line.strip()
+        if 3 <= len(candidate) <= 100 and _HEADING_PATTERN.match(candidate):
+            return candidate
+    return ""
 
 
 def _slugify(text: str) -> str:
@@ -82,7 +104,40 @@ class TextChunker:
         if len(clean) <= self.config.chunk_size:
             return [clean]
 
-        return self._recursive_split(clean, self.config.separators)
+        raw_chunks = self._recursive_split(clean, self.config.separators)
+        return self._enforce_max_length(raw_chunks)
+
+    def _split_by_words(self, text: str) -> List[str]:
+        """Membagi teks panjang pada batas kata agar selalu <= chunk_size."""
+        words = text.split()
+        chunks: List[str] = []
+        curr_words: List[str] = []
+        curr_len = 0
+        for w in words:
+            w_len = len(w) + (1 if curr_words else 0)
+            if curr_len + w_len > self.config.chunk_size and curr_words:
+                chunks.append(" ".join(curr_words))
+                curr_words = [w]
+                curr_len = len(w)
+            else:
+                curr_words.append(w)
+                curr_len += w_len
+        if curr_words:
+            chunks.append(" ".join(curr_words))
+        return chunks
+
+    def _enforce_max_length(self, chunks: List[str]) -> List[str]:
+        """Memastikan tidak ada chunk yang melampaui batas chunk_size."""
+        bounded: List[str] = []
+        for chunk in chunks:
+            stripped = chunk.strip()
+            if not stripped:
+                continue
+            if len(stripped) <= self.config.chunk_size:
+                bounded.append(stripped)
+            else:
+                bounded.extend(self._split_by_words(stripped))
+        return bounded
 
     def _recursive_split(self, text: str, separators: Tuple[str, ...]) -> List[str]:
         """Secara rekursif membagi teks menggunakan hierarki pemisah."""
@@ -103,22 +158,7 @@ class TextChunker:
 
         # Jika tidak ada pemisah yang cocok sama sekali, potong paksa pada spasi
         if chosen_sep is None:
-            words = text.split()
-            chunks = []
-            curr_words = []
-            curr_len = 0
-            for w in words:
-                w_len = len(w) + 1
-                if curr_len + w_len > self.config.chunk_size and curr_words:
-                    chunks.append(" ".join(curr_words))
-                    curr_words = [w]
-                    curr_len = len(w)
-                else:
-                    curr_words.append(w)
-                    curr_len += w_len
-            if curr_words:
-                chunks.append(" ".join(curr_words))
-            return chunks
+            return self._split_by_words(text)
 
         # Pisahkan dengan chosen_sep
         splits = text.split(chosen_sep)
@@ -152,13 +192,18 @@ class TextChunker:
                 if full_chunk:
                     chunks.append(full_chunk)
 
-                # Siapkan overlap: ambil elemen terakhir dari current_doc
+                # Siapkan overlap: ambil elemen terakhir dari current_doc tanpa melampaui chunk_size saat digabung dengan s
                 overlap_doc: List[str] = []
                 overlap_len = 0
+                max_overlap_budget = min(
+                    self.config.chunk_overlap,
+                    max(0, self.config.chunk_size - len(s) - len(chosen_sep)),
+                )
                 for item in reversed(current_doc):
-                    if overlap_len + len(item) <= self.config.chunk_overlap:
+                    added_len = len(item) + (len(chosen_sep) if overlap_doc else 0)
+                    if overlap_len + added_len <= max_overlap_budget:
                         overlap_doc.insert(0, item)
-                        overlap_len += len(item) + len(chosen_sep)
+                        overlap_len += added_len
                     else:
                         break
 
@@ -180,13 +225,22 @@ class TextChunker:
         document_chunks: List[DocumentChunk] = []
         slug = _slugify(doc.metadata.file_name)
         global_idx = 0
+        last_heading = ""
 
         for page in doc.pages:
             if not page.clean_text:
                 continue
 
+            page_heading = extract_section_heading(page.clean_text)
+            if page_heading:
+                last_heading = page_heading
+
             text_chunks = self.chunk_text(page.clean_text)
-            for page_chunk_idx, text_part in enumerate(text_chunks):
+            page_chunk_idx = 0
+            for text_part in text_chunks:
+                if len(text_part) < self.config.min_chunk_chars:
+                    continue
+                chunk_heading = extract_section_heading(text_part) or last_heading
                 chunk_id = f"{slug}_p{page.page_number}_c{page_chunk_idx}"
                 chunk_obj = DocumentChunk(
                     chunk_id=chunk_id,
@@ -198,8 +252,10 @@ class TextChunker:
                     chunk_index=global_idx,
                     char_count=len(text_part),
                     word_count=len(text_part.split()),
+                    section_heading=chunk_heading,
                 )
                 document_chunks.append(chunk_obj)
+                page_chunk_idx += 1
                 global_idx += 1
 
         return document_chunks

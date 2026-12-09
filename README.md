@@ -3,7 +3,7 @@
 Repositori ini mengembangkan prototipe sistem pendukung keputusan mitigasi dan evakuasi tsunami untuk BPBD Kota Banda Aceh secara bertahap:
 - **Milestone 1:** Memodelkan jaringan evakuasi sebagai graf dan membandingkan *Uniform Cost Search* (UCS) dengan *A\** Search.
 - **Milestone 2:** Mengimplementasikan *Genetic Algorithm* (GA) untuk mengoptimasi alokasi titik bahaya kepada armada evakuasi dan shelter berdasarkan matriks waktu tempuh OSMnx.
-- **Milestone 3:** Membangun memori semantik perusahaan (*Enterprise Knowledge Base*) menggunakan basis data vektor persisten **ChromaDB**, model **Sentence-Transformers** multilingual, dan **Semantic Retriever** cerdas berbasis ambang batas (*confidence threshold*) untuk menolak kueri di luar domain (*out-of-domain*).
+- **Milestone 3:** Membangun memori semantik perusahaan (*Enterprise Knowledge Base*) menggunakan basis data vektor persisten **ChromaDB**, model **Sentence-Transformers** multilingual, dan **True Hybrid Search** (`Dense + BM25`) berbasis ambang batas untuk menolak kueri di luar domain (*out-of-domain*).
 
 ---
 
@@ -33,41 +33,49 @@ Proyek ini dibangun sebagai prototipe terpadu agen cerdas kebencanaan yang mengg
 Milestone/
 ├── docs/
 │   ├── Milestone 1/
-│   │   ├── peas_specification.md       # Matriks PEAS dan karakteristik lingkungan
-│   │   └── problem_framing.md          # Analisis masalah bisnis BPBD
-│   ├── Milestone 2/                    # Naskah dan visualisasi alokasi GA
-│   └── Milestone 3/
-│       └── Dokumen/                    # 10 Dokumen PDF resmi korpus kebencanaan
+│   │   ├── peas_specification.md       # Matriks PEAS, sifat lingkungan, & batas prototipe M1
+│   │   └── problem_framing.md          # Analisis masalah bisnis & ruang lingkup MVP M1
+│   ├── Milestone 2/
+│   │   ├── evaluasi_dan_sensitivitas_ga.md # Pembaruan matriks 5 lokasi & analisis sensitivitas GA
+│   │   └── ...docx                     # Naskah laporan Milestone 2
+│   ├── Milestone 3/
+│   │   ├── laporan_milestone_3.md      # Laporan teknis, studi ablasi, & evaluasi IR Milestone 3
+│   │   └── Dokumen/                    # 10 Dokumen PDF resmi korpus kebencanaan
 ├── data/
-│   ├── distance_matrix.json            # Matriks waktu tempuh titik bahaya ke shelter
+│   ├── distance_matrix.json            # Matriks waktu tempuh 5 titik bahaya ke 6 shelter riil (OSM)
 │   ├── banda_aceh_drive.meta.json      # Metadata graf jalan Banda Aceh
-│   └── chroma_db/                      # Basis data vektor persisten ChromaDB (1.660 chunks)
+│   └── chroma_db/                      # Basis data vektor persisten ChromaDB (1.616 chunks bersih)
 ├── output/
-│   ├── benchmark_results.json          # Hasil eksperimen benchmark GA Milestone 2
+│   ├── benchmark_results.json          # Hasil benchmark & sensitivitas GA Milestone 2
 │   ├── benchmark_runtime.png           # Grafik runtime GA
 │   ├── benchmark_convergence.png       # Grafik konvergensi fitness GA
+│   ├── benchmark_sensitivity.png       # Grafik sensitivitas parameter & kapasitas GA
 │   ├── peta_jaringan_evakuasi.png      # Visualisasi graf evakuasi Milestone 1
-│   ├── peta_rute_riil.png              # Plotting rute OpenStreetMap
-│   ├── retrieval_benchmark.json        # Hasil evaluasi 12 kueri bisnis Milestone 3
-│   └── retrieval_similarity.png        # Grafik analisis ambang batas similarity OOD
+│   ├── peta_rute_riil.png              # Plotting rute OpenStreetMap (5 titik bahaya x 6 shelter)
+│   ├── retrieval_benchmark.json        # Hasil evaluasi 20 kueri IR & ablasi Milestone 3
+│   ├── retrieval_similarity.png        # Grafik ambang batas similarity OOD (20 kueri)
+│   └── retrieval_ablation.png          # Grafik perbandingan mode & kalibrasi threshold
 ├── src/
 │   ├── knowledge_base/                 # Modul Utama Milestone 3
 │   │   ├── __init__.py                 # Ekspor komponen basis pengetahuan
-│   │   ├── pdf_parser.py               # Ekstraksi PDF, normalisasi NFKC, & metadata
-│   │   ├── chunker.py                  # Word-aware recursive character chunking
-│   │   ├── embedding_service.py        # Sentence-Transformers MiniLM (384-dim)
-│   │   ├── vector_store.py             # ChromaDB PersistentClient & path resolution
-│   │   ├── indexer.py                  # Batch indexing pipeline (1.660 chunks)
-│   │   └── retriever.py                # Semantic retriever & confidence thresholding
-│   ├── benchmark_retrieval.py          # Benchmark temu balik 12 kueri uji bisnis
-│   ├── data_loader.py                  # Data loader OSMnx dan matriks jarak
-│   ├── ga_solver.py                    # Solver Genetic Algorithm untuk alokasi armada
+│   │   ├── pdf_parser.py               # Ekstraksi PDF, pembersihan chrome/noise, & metadata
+│   │   ├── chunker.py                  # Word-aware recursive chunking + section_heading
+│   │   ├── embedding_service.py        # Sentence-Transformers MiniLM (384-dim, fallback offline)
+│   │   ├── vector_store.py             # ChromaDB PersistentClient & metadata model
+│   │   ├── bm25.py                     # Indeks Okapi BM25 seluruh korpus
+│   │   ├── evaluation.py               # 20 kueri uji, metrik IR (P@K, R@K, MRR, MAP), & ablasi chunking
+│   │   ├── indexer.py                  # Batch indexing pipeline (1.616 chunks bersih)
+│   │   └── retriever.py                # True Hybrid Search (Dense + BM25) & thresholding
+│   ├── benchmark.py                    # Benchmark GA & analisis sensitivitas parameter
+│   ├── benchmark_retrieval.py          # Benchmark IR 20 kueri, ablasi mode, & kalibrasi threshold
+│   ├── data_loader.py                  # Data loader OSMnx & matriks jarak 5 bahaya x 6 shelter
+│   ├── ga_solver.py                    # Solver Genetic Algorithm & indikator kelayakan
 │   ├── graph_model.py                  # Representasi graf evakuasi Banda Aceh
 │   ├── heuristics.py                   # Heuristik Euclidean untuk A*
 │   ├── search.py                       # Algoritma pencarian UCS dan A*
 │   ├── visualize.py                    # Visualisasi kinerja graf Milestone 1
 │   └── visualize_map.py                # Visualisasi rute evakuasi peta riil
-├── tests/                              # Suite Pengujian Otomatis (70 Unit Tests)
+├── tests/                              # Suite Pengujian Otomatis (85 Unit Tests)
 │   ├── test_pdf_parser.py              # Pengujian parser teks, normalisasi, & pemindaian rekursif
 │   ├── test_chunker.py                 # Pengujian recursive chunking & overlap
 │   ├── test_vector_store.py            # Pengujian ChromaDB persisten & hybrid filter
@@ -101,59 +109,45 @@ Korpus mencakup 10 dokumen otoritatif kebencanaan Aceh yang terbagi ke dalam emp
 ### 2. Prapemrosesan & Pembersihan Teks (`pdf_parser.py`, `indexer.py`)
 - Ekstraksi teks per halaman menggunakan pustaka `pypdf`.
 - **Pemindaian Direktori Rekursif:** `indexer.py` memanggil parser dengan `recursive=True` sehingga menjangkau seluruh hierarki folder dokumen tanpa ada berkas yang terlewat.
-- **Normalisasi NFKC** untuk standarisasi ligatur dan karakter tipografi Unicode.
-- **Hyphenation Repair:** Menyambung kata yang terpotong tanda hubung di akhir baris (`r'(\w+)-\n(\w+)' -> r'\1\2'`).
-- **Sanitasi Whitespace:** Menghilangkan karakter kontrol non-printable dan merapikan spasi berulang.
+- **Normalisasi NFKC & Pembersihan Chrome:** Standarisasi karakter Unicode, penyambungan kata terpotong baris (*hyphenation repair*), pembersihan baris nomor halaman/simbol OCR, serta penghapusan *running header/footer* berulang lintas halaman (`strip_running_headers_footers`).
 
 ### 3. Word-Aware Recursive Chunking (`chunker.py`)
-- **Algoritma:** Memprioritaskan batas alami pemisah paragraf (`\n\n`), baris baru (`\n`), tanda baca kalimat, dan spasi antar-kata tanpa memotong di tengah kata.
-- **Justifikasi Ilmiah Parameter:**
-  - *Chunk Size = 700 karakter (~100–120 kata):* Sesuai literatur RAG/Sentence-Transformers (Reimers & Gurevych, 2019) sebagai ukuran ideal representasi semantik klausul regulasi tanpa dilusi informasi.
-  - *Chunk Overlap = 120 karakter (~17%):* Menjamin tidak ada konteks penting pada batas antarkalimat yang terputus.
-- **Hasil:** Menghasilkan **1.660 chunks** terindeks lengkap dengan *rich metadata*.
+- **Algoritma:** Memprioritaskan batas alami pemisah paragraf (`\n\n`), baris baru (`\n`), tanda baca kalimat, dan spasi antar-kata tanpa memotong di tengah kata, dengan penjaga batas panjang ketat `<= chunk_size` dan filter minimum `min_chunk_chars = 50`.
+- **Justifikasi Empiris Parameter (`run_chunking_ablation`):**
+  - *Chunk Size = 700 karakter, Overlap = 120 karakter:* Unggul dibanding `400/80` (`P@3 = 0.9048`, `R@3 = 0.5893`) maupun `1000/180` (`P@3 = 0.8810`, `R@3 = 0.5476`) dengan **`P@3 = 0.9286`**, **`R@3 = 0.6071`**, dan **`MRR = 0.9643`**.
+- **Hasil:** Menghasilkan **1.616 chunks** bersih (`51–700` karakter) terindeks lengkap dengan metadata `section_heading` (1.227 chunk) serta metadata model pada koleksi.
 
 ### 4. Pipeline Dense Embedding & ChromaDB (`embedding_service.py`, `vector_store.py`)
-- **Embedding Model:** `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (output 384 dimensi, normalisasi L2).
-- **Persistent Storage:** `chromadb.PersistentClient` pada direktori `data/chroma_db/`, koleksi `disaster_knowledge_base`, metrik jarak `cosine` ($Distance = 1 - CosineSimilarity$).
-- **Resolusi Jalur Absolut:** Menggunakan pendeteksi project root otomatis (`Path(__file__).resolve().parent.parent.parent / "data/chroma_db"`) sehingga sistem berjalan konsisten dari direktori mana pun.
+- **Embedding Model:** `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (output 384 dimensi, normalisasi L2, dilengkapi fallback cache offline `local_files_only=True`).
+- **Persistent Storage:** `chromadb.PersistentClient` pada direktori `data/chroma_db/`, koleksi `disaster_knowledge_base`, metrik jarak `cosine` ($Distance = 1 - CosineSimilarity$), serta pencatatan `embedding_model` dan `embedding_dimension` di metadata koleksi.
+- **Resolusi Jalur Absolut:** Menggunakan pendeteksi project root otomatis sehingga sistem berjalan konsisten dari direktori mana pun.
 
-### 5. True Hybrid Search & Confidence Thresholding (`retriever.py`)
-Retriever menerapkan arsitektur **True Hybrid Search** menggabungkan dua paradigma temu balik informasi:
-1. **Dense Semantic Search:** Menangkap kedekatan semantik, hubungan konseptual, dan parafrase bahasa alami berbasis representasi vektor Sentence-Transformers ($Score_{dense}$).
-2. **Sparse / Lexical Keyword Search:** Mengukur kecocokan istilah teknis, nama regulasi, dan akronim melalui representasi overlap token dan frekuensi term ($Score_{lexical}$).
+### 5. True Full-Corpus Hybrid Search & Confidence Thresholding (`bm25.py`, `retriever.py`)
+Retriever menerapkan arsitektur **True Full-Corpus Hybrid Search** yang menggabungkan:
+1. **Dense Semantic Search:** Pencarian kosinus vektor Sentence-Transformers di ChromaDB ($Score_{dense}$).
+2. **Full-Corpus Okapi BM25 Lexical Search:** Indeks Okapi BM25 + penyaringan stopword atas seluruh 1.616 chunk di ChromaDB ($Score_{BM25}$), sehingga pencocokan kata kunci tidak pernah terpotong kandidat top-K dense awal.
 3. **Hybrid Scoring Formula:**
-   $$Score_{hybrid} = \alpha \cdot Score_{dense} + (1 - \alpha) \cdot Score_{lexical}$$
-   dengan bobot seimbang terkalibrasi $\alpha = 0.70$ (70% semantik, 30% leksikal).
-4. **Mode Pencarian Fleksibel:** Mendukung `SearchMode.HYBRID` (default), `SearchMode.SEMANTIC` (vektor murni), dan `SearchMode.LEXICAL` (leksikal murni).
-5. **Confidence Thresholding & OOD Rejection:**
-   - Ambang batas $\tau = 0.50$ diterapkan setelah re-ranking hibrida.
-   - Jika $\text{Top Score} \ge 0.50 \implies$ Kueri diterima (`ACCEPTED`) beserta potongan dokumen relevan.
-   - Jika $\text{Top Score} < 0.50 \implies$ Kueri ditolak secara presisi (`REJECTED_OOD`) sebagai kueri di luar domain kebencanaan.
-   - Mendukung penyaringan metadata bertingkat (`doc_type` dan `source_file`).
+   $$Score_{hybrid} = \alpha \cdot Score_{dense} + (1 - \alpha) \cdot Score_{BM25}, \qquad \alpha = 0.70$$
+4. **Mode Pencarian & Thresholding ($\tau = 0.50$):** Mendukung `SearchMode.HYBRID` (default), `SearchMode.SEMANTIC`, dan `SearchMode.LEXICAL`, serta filter metadata (`doc_type` dan `source_file`). Kueri dengan skor puncak $< 0.50$ ditolak presisi (`REJECTED_OOD`).
 
-### 6. Hasil Benchmark Temu Balik Semantik (12 Kueri Bisnis)
+### 6. Hasil Benchmark Temu Balik Semantik & Metrik IR (20 Kueri Bisnis)
 
-Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` dengan evaluasi status kueri dan *ground truth target documents*:
+Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` pada 20 kueri (6 Spesifik, 5 Parafrase, 3 Ambigu, 6 Out-of-Domain) mencakup seluruh 10 dokumen korpus, lengkap dengan metrik Information Retrieval (**Precision@K**, **Recall@K**, **MRR**, **MAP**), perbandingan mode, dan kurva kalibrasi threshold:
 
-| Kategori Kueri | Jumlah Kueri | Rentang Similarity | Status Evaluasi | Relevansi Ground Truth (Top-1) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Spesifik / Regulasi (SOP)** | 4 | **0.7245 – 0.8698** | `accepted` | 100% (4/4 Cocok Dokumen Resmi) |
-| **Parafrase Bahasa Awam** | 2 | **0.5745 – 0.6994** | `accepted` | 100% (2/2 Cocok Dokumen Resmi) |
-| **Ambigu / Singkat** | 2 | **0.5138 – 0.8555** | `accepted` | 100% (2/2 Cocok Dokumen Resmi) |
-| **Out-of-Domain (OOD)** | 4 | **0.2232 – 0.3930** | `rejected_out_of_domain` | 100% (4/4 Ditolak Tanpa Halusinasi) |
+| Mode Pencarian | Akurasi Status (In/OOD) | Precision@1 | Precision@3 | Recall@3 | MRR | MAP | Margin (In - OOD) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `SEMANTIC` (Dense Only) | 100.00% | 1.0000 | 0.8571 | 0.5952 | 1.0000 | 0.8413 | 0.3871 |
+| `LEXICAL` (BM25 Full Corpus) | 100.00% | 0.9286 | 0.8095 | 0.5655 | 0.9286 | 0.8095 | 0.3255 |
+| **`HYBRID` (Dense + BM25)** | **100.00%** | **0.9286** | **0.8810** | **0.5952** | **0.9643** | **0.8611** | **0.3886** |
 
-#### Ringkasan Metrik Kinerja:
-- **Akurasi Status (In/OOD):** **100.00% (12 / 12 kueri berhasil diklasifikasi tepat)**
-- **Relevansi Ground Truth (Top-1 & Top-K):** **100.00% (12 / 12 kueri menghasilkan dokumen rujukan otoritatif yang benar)**
-- **In-Domain Recall:** **100.00% (8 / 8 kueri kebencanaan diterima)**
-- **OOD Rejection Precision:** **100.00% (4 / 4 kueri luar domain ditolak)**
-- **Rata-rata Kemiripan In-Domain:** **0.7188**
-- **Rata-rata Kemiripan OOD:** **0.3118**
-- **Margin Pemisahan (Separation Gap):** **0.4071** (~40.71% margin keamanan pemisahan)
-- **Karakteristik Latensi Sistem:**
-  - *Inisialisasi Model Awal (Cold-Start):* ~50 detik (waktu satu kali pemuatan bobot model PyTorch & Sentence-Transformers ke CPU Windows saat proses booting).
-  - *Latensi Inferensi Operasional (Steady-State):* **48.82 ms** per kueri (diukur transparan pasca warm-up kueri, mencakup pencarian vektor ChromaDB dan re-ranking hibrida leksikal).
-- **Berkas Output:** Laporan terstruktur di `output/retrieval_benchmark.json` dan visualisasi grafik ambang batas di `output/retrieval_similarity.png`.
+#### Ringkasan Metrik Kinerja Hybrid (`output/retrieval_benchmark.json`):
+- **Akurasi Status (In/OOD):** **100.00% (20 / 20 kueri tepat)**
+- **In-Domain Recall:** **100.00% (14 / 14 diterima)** | **OOD Rejection Precision:** **100.00% (6 / 6 ditolak)**
+- **Hit Rate@3:** **100.00% (14 / 14 kueri in-domain menemukan dokumen target di Top-3)**
+- **Precision@1 / Precision@3:** **0.9286 / 0.8810**
+- **Recall@3 / MRR / MAP:** **0.5952 / 0.9643 / 0.8611**
+- **Rata-rata Kemiripan In-Domain vs OOD:** **0.7213** vs **0.3327** (**Margin = 0.3886**)
+- **Berkas Output:** [output/retrieval_benchmark.json](output/retrieval_benchmark.json), [output/retrieval_similarity.png](output/retrieval_similarity.png), [output/retrieval_ablation.png](output/retrieval_ablation.png), dan laporan lengkap [docs/Milestone 3/laporan_milestone_3.md](docs/Milestone%203/laporan_milestone_3.md).
 
 ---
 
@@ -171,11 +165,11 @@ cd Milestone-Certan-Projek
 uv sync
 ```
 
-### 2. Menjalankan Seluruh Pengujian Otomatis (70 Unit Tests)
+### 2. Menjalankan Seluruh Pengujian Otomatis (85 Unit Tests)
 ```powershell
 uv run pytest
 ```
-*Hasil: 70 passed (100% Lulus mencakup Milestone 1, 2, dan 3).*
+*Hasil: 85 passed (100% Lulus mencakup Milestone 1, 2, dan 3).*
 
 Untuk pengujian khusus modul Milestone 3:
 ```powershell

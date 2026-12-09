@@ -17,7 +17,10 @@ from typing import Optional
 
 from src.knowledge_base.pdf_parser import PDFParser
 from src.knowledge_base.chunker import TextChunker, ChunkingConfig
-from src.knowledge_base.embedding_service import SentenceTransformerEmbeddingService
+from src.knowledge_base.embedding_service import (
+    BaseEmbeddingService,
+    SentenceTransformerEmbeddingService,
+)
 from src.knowledge_base.vector_store import VectorStore
 
 
@@ -28,6 +31,9 @@ def build_knowledge_base(
     reset: bool = False,
     chunk_size: int = 700,
     chunk_overlap: int = 120,
+    min_chunk_chars: int = 50,
+    embedding_service: Optional[BaseEmbeddingService] = None,
+    parser: Optional[PDFParser] = None,
 ) -> VectorStore:
     """Membangun basis data vektor persisten dari direktori dokumen PDF."""
     start_time = time.time()
@@ -42,19 +48,25 @@ def build_knowledge_base(
 
     # 1. Ekstraksi Dokumen
     print("\n[1/4] Mengekstrak teks dari seluruh dokumen PDF...")
-    parser = PDFParser()
-    parsed_docs = parser.parse_directory(docs_path, recursive=True)
+    active_parser = parser or PDFParser()
+    parsed_docs = active_parser.parse_directory(docs_path, recursive=True)
     print(f"      -> Berhasil mengekstrak {len(parsed_docs)} dokumen PDF.")
 
     # 2. Chunking
     print("\n[2/4] Melakukan recursive word-aware chunking...")
-    chunker = TextChunker(ChunkingConfig(chunk_size=chunk_size, chunk_overlap=chunk_overlap))
+    chunker = TextChunker(
+        ChunkingConfig(
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            min_chunk_chars=min_chunk_chars,
+        )
+    )
     chunks = chunker.chunk_documents(parsed_docs)
     print(f"      -> Dihasilkan {len(chunks)} potongan teks (chunks) dengan rich metadata.")
 
     # 3. Inisialisasi Vector Store & Embedding Service
     print("\n[3/4] Menginisialisasi Model Embedding & ChromaDB Persisten...")
-    embed_service = SentenceTransformerEmbeddingService(
+    embed_service = embedding_service or SentenceTransformerEmbeddingService(
         model_name="paraphrase-multilingual-MiniLM-L12-v2",
         batch_size=64,
     )

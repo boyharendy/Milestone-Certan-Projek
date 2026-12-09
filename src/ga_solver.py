@@ -18,7 +18,7 @@ PENALTY_SHELTER_CAP_WEIGHT = 50.0
 @dataclass
 class GASettings:
     num_trucks: int = 15
-    truck_capacity: int = 100
+    truck_capacity: int = 600
     pop_size: int = 100
     generations: int = 200
     mutation_rate: float = 0.1
@@ -159,30 +159,33 @@ class TsunamiVRPGeneticAlgorithm:
         best_overall_chromosome = None
         best_overall_fitness = -1.0
         best_overall_time = float('inf')
-        
+        best_overall_penalty = float('inf')
+
         history = []
-        
+
         for gen in range(self.settings.generations):
             # Evaluate
             evaluations = [self.evaluate_fitness(ind) for ind in population]
             fitness_scores = [e[0] for e in evaluations]
-            
+
             # Find best in generation
             best_idx = int(np.argmax(fitness_scores))
             gen_best_fitness = fitness_scores[best_idx]
             gen_best_time = evaluations[best_idx][1]
             gen_best_penalty = evaluations[best_idx][2]
-            
+
             if gen_best_fitness > best_overall_fitness:
                 best_overall_fitness = gen_best_fitness
                 best_overall_chromosome = population[best_idx].copy()
                 best_overall_time = gen_best_time
-                
+                best_overall_penalty = gen_best_penalty
+
             history.append({
                 "generation": gen,
                 "best_fitness": gen_best_fitness,
                 "total_time": gen_best_time,
-                "penalty": gen_best_penalty
+                "penalty": gen_best_penalty,
+                "is_feasible": gen_best_penalty == 0.0,
             })
             
             logger.info(f"Gen {gen}: Fitness={gen_best_fitness:.6f}, Time={gen_best_time:.2f}m, Penalty={gen_best_penalty:.2f}")
@@ -214,7 +217,23 @@ class TsunamiVRPGeneticAlgorithm:
             "best_chromosome": best_overall_chromosome,
             "best_fitness": best_overall_fitness,
             "best_time": best_overall_time,
+            "best_penalty": best_overall_penalty,
+            "is_feasible": best_overall_penalty == 0.0,
             "history": history
+        }
+
+    def summarize_plan(self, chromosome: List[int]) -> Dict:
+        """Return decoded allocation plan alongside feasibility and time metrics."""
+        fitness, total_time, penalty = self.evaluate_fitness(chromosome)
+        plan = self.decode_chromosome(chromosome)
+        max_time = max((entry["total_time_min"] for entry in plan.values()), default=0.0)
+        return {
+            "is_feasible": penalty == 0.0,
+            "fitness": fitness,
+            "total_time_min": total_time,
+            "max_time_min": max_time,
+            "total_penalty": penalty,
+            "plan": plan,
         }
 
     def decode_chromosome(self, chromosome: List[int]) -> Dict:
@@ -237,24 +256,22 @@ class TsunamiVRPGeneticAlgorithm:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    
-    # Skala Kecil Benchmark
+    random.seed(42)
+
     settings = GASettings(
-        num_trucks=3,
-        truck_capacity=200, # Large capacity for small scale test
+        num_trucks=5,
+        truck_capacity=600,
         pop_size=50,
-        generations=50
+        generations=50,
     )
-    
-    # Adjust path assuming this runs from src directory or root directory
-    import os
-    base_dir = os.path.dirname(os.path.dirname(__file__))
-    matrix_path = os.path.join(base_dir, "data", "distance_matrix.json")
-    
-    print("Mulai Evolusi Skala Kecil...")
-    solver = TsunamiVRPGeneticAlgorithm(matrix_path, settings)
+
+    base_dir = Path(__file__).resolve().parent.parent
+    matrix_path = base_dir / "data" / "distance_matrix.json"
+
+    print("Mulai Evolusi Alokasi Armada Evakuasi...")
+    solver = TsunamiVRPGeneticAlgorithm(str(matrix_path), settings)
     result = solver.evolve()
-    
-    print("\n--- Solusi Terbaik ---")
-    plan = solver.decode_chromosome(result["best_chromosome"])
-    print(json.dumps(plan, indent=2))
+
+    print("\n--- Ringkasan Solusi Terbaik ---")
+    summary = solver.summarize_plan(result["best_chromosome"])
+    print(json.dumps(summary, indent=2))

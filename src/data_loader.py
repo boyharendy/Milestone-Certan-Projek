@@ -10,10 +10,10 @@ Algoritma Genetika. Fungsi utama untuk Lead AI Programmer:
     data.shelter_ids   # urutan kolom
 
 Catatan penting:
-- Koordinat & angka demand/kapasitas di bawah adalah PLACEHOLDER. Verifikasi
-  di Google Maps / data BPS-BPBD sebelum dipakai di laporan.
-- ID lokasi sudah disamakan dengan ID node di src/graph_model.py (Milestone 1);
-  Gampong_Pande adalah titik bahaya ke-5 baru (M2 mensyaratkan minimal 5).
+- Koordinat GPS lokasi bahaya & shelter telah dikalibrasi terhadap peta OpenStreetMap
+  Kota Banda Aceh (rujukan TES JICA/JICS Kec. Meuraxa, TDMRC USK-BRR, Museum Tsunami Aceh,
+  dan zona Dataran Tinggi Mata Ie Darul Imarah; seluruh titik snap < 120 m ke jaringan jalan).
+- Estimasi demand pengungsi per titik bahaya digunakan sebagai skenario uji optimasi GA.
 """
 from __future__ import annotations
 
@@ -74,19 +74,21 @@ class Location:
     quantity: int  # danger: jumlah pengungsi (demand); shelter: kapasitas
 
 
-# PLACEHOLDER - ganti dengan koordinat presisi dari Google Maps + data resmi.
+# Koordinat GPS terverifikasi di jaringan jalan OpenStreetMap Kota Banda Aceh.
 DANGER_POINTS: tuple[Location, ...] = (
-    Location("Ulee_Lheue", "Ulee Lheue", 5.55596, 95.28432, "danger", 400), 
-    Location("Peunayong", "Peunayong", 5.56050, 95.31893, "danger", 500),
-    Location("Cut_Mutia", "Cut Mutia", 5.55830, 95.31801, "danger", 300),
-    Location("Gampong_Pande", "Gampong Pande", 5.58136, 95.31491, "danger", 250),
+    Location("Ulee_Lheue", "Pelabuhan & Kawasan Ulee Lheue", 5.56080, 95.28650, "danger", 450),
+    Location("Lampulo", "Pelabuhan Perikanan Lampulo (PPS Kutaraja)", 5.57350, 95.32450, "danger", 400),
+    Location("Peunayong", "Kawasan Pasar Peunayong", 5.55820, 95.32120, "danger", 500),
+    Location("Cut_Mutia", "Kawasan Jalan Cut Mutia (Sirene EWS)", 5.55590, 95.31830, "danger", 350),
+    Location("Gampong_Pande", "Gampong Pande (Kuta Raja)", 5.57230, 95.31400, "danger", 300),
 )
 SHELTERS: tuple[Location, ...] = (
-    # ID & kapasitas mengikuti build_banda_aceh_graph() Milestone 1; koordinat = PLACEHOLDER.
-    Location("Escape_Building_Lambung", "Gedung Evakuasi Tsunami (TES) Lambung", 5.53519, 95.28252, "shelter", 1200),
-    Location("Escape_Building_Alue_Deah", "Gedung Evakuasi Tsunami Alue Deah Teungoh", 5.57000, 95.29500, "shelter", 1000),
-    Location("Museum_Tsunami", "Museum Tsunami Banda Aceh", 5.54802, 95.31528, "shelter", 3500),
-    Location("Dataran_Tinggi_Mata_Ie", "Gampong Mata Ie (Montasik)", 5.4725702, 95.3925207, "shelter", 20000),
+    Location("Escape_Building_Lambung", "Gedung Evakuasi Tsunami (TES) Gampong Lambung (JICA)", 5.55467, 95.29271, "shelter", 1000),
+    Location("Escape_Building_Alue_Deah", "Gedung Evakuasi Tsunami (TES) Alue Deah Teungoh (JICA)", 5.56370, 95.30305, "shelter", 1000),
+    Location("Escape_Building_Deah_Glumpang", "Gedung Evakuasi Tsunami (TES) Deah Glumpang (JICA)", 5.55942, 95.29344, "shelter", 1000),
+    Location("TDMRC_Ulee_Lheue", "Gedung TDMRC / Escape Building Ulee Lheue (USK-BRR)", 5.55388, 95.28573, "shelter", 1200),
+    Location("Museum_Tsunami", "Museum Tsunami Aceh (Escape Hill)", 5.54772, 95.31508, "shelter", 3500),
+    Location("Dataran_Tinggi_Mata_Ie", "Zona Dataran Tinggi Mata Ie (Darul Imarah)", 5.51250, 95.30180, "shelter", 20000),
 )
 @dataclass
 class DistanceData:

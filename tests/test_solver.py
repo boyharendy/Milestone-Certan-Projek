@@ -161,3 +161,66 @@ def test_missing_distance_matrix_raises_clear_error(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="Distance matrix file not found"):
         TsunamiVRPGeneticAlgorithm(str(missing_path), GASettings())
+
+
+def test_default_settings_support_feasible_real_matrix_allocation():
+    matrix_file = ga_solver.Path(__file__).resolve().parent.parent / "data" / "distance_matrix.json"
+    settings = GASettings(pop_size=20, generations=25)
+    assert settings.truck_capacity >= 500
+
+    ga_solver.random.seed(42)
+    solver = TsunamiVRPGeneticAlgorithm(str(matrix_file), settings)
+    result = solver.evolve()
+
+    assert result["is_feasible"] is True
+    assert result["best_penalty"] == pytest.approx(0.0)
+
+
+def test_evolve_and_summarize_plan_report_feasibility(matrix_path):
+    feasible_solver = make_solver(matrix_path, truck_capacity=200, pop_size=10, generations=8)
+    ga_solver.random.seed(42)
+    res_ok = feasible_solver.evolve()
+    summary_ok = feasible_solver.summarize_plan(res_ok["best_chromosome"])
+
+    assert res_ok["is_feasible"] is True
+    assert res_ok["best_penalty"] == pytest.approx(0.0)
+    assert res_ok["history"][-1]["is_feasible"] is True
+    assert summary_ok["is_feasible"] is True
+    assert summary_ok["total_penalty"] == pytest.approx(0.0)
+    assert summary_ok["max_time_min"] <= ga_solver.TSUNAMI_LIMIT_MIN
+
+    infeasible_solver = make_solver(matrix_path, truck_capacity=10, pop_size=6, generations=4)
+    res_bad = infeasible_solver.evolve()
+    summary_bad = infeasible_solver.summarize_plan(res_bad["best_chromosome"])
+
+    assert res_bad["is_feasible"] is False
+    assert res_bad["best_penalty"] > 0.0
+    assert summary_bad["is_feasible"] is False
+    assert summary_bad["total_penalty"] > 0.0
+
+
+def test_sensitivity_analysis_runs_parameter_sweeps(matrix_path, tmp_path):
+    from src.benchmark import run_sensitivity_analysis
+
+    report = run_sensitivity_analysis(
+        matrix_path=matrix_path,
+        output_dir=tmp_path,
+        repeats=1,
+        seed=42,
+        base_population_size=6,
+        base_generations=5,
+        base_truck_capacity=200,
+        mutation_rates=(0.05, 0.20),
+        population_sizes=(4, 8),
+        truck_capacities=(20, 200),
+    )
+
+    assert set(report["sweeps"]) == {"mutation_rate", "population_size", "truck_capacity"}
+    assert len(report["sweeps"]["mutation_rate"]) == 2
+    assert len(report["sweeps"]["population_size"]) == 2
+    assert len(report["sweeps"]["truck_capacity"]) == 2
+
+    cap_entries = {entry["value"]: entry for entry in report["sweeps"]["truck_capacity"]}
+    assert cap_entries[20]["feasibility_rate"] == pytest.approx(0.0)
+    assert cap_entries[200]["feasibility_rate"] == pytest.approx(1.0)
+    assert (tmp_path / "benchmark_sensitivity.png").exists()

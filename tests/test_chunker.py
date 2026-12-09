@@ -133,3 +133,50 @@ class TestTextChunker:
             assert dc.char_count == len(dc.text)
             assert dc.word_count == len(dc.text.split())
 
+    def test_chunk_text_never_exceeds_chunk_size_with_overlap(self, chunker):
+        long_text = (
+            "Bagian pertama menjelaskan prosedur aktivasi sirene peringatan dini tsunami di pesisir. "
+            "Bagian kedua merinci koordinasi lintas sektor antara BPBD Kota Banda Aceh dan BMKG. "
+            "Bagian ketiga menegaskan jalur evakuasi prioritas menuju Tempat Evakuasi Sementara. "
+            "Bagian keempat mengatur distribusi logistik darurat dan perlindungan kelompok rentan."
+        )
+        chunks = chunker.chunk_text(long_text)
+        assert len(chunks) >= 2
+        assert all(len(c) <= chunker.config.chunk_size for c in chunks)
+
+    def test_chunk_document_filters_tiny_noise_and_extracts_section_heading(self):
+        config = ChunkingConfig(chunk_size=240, chunk_overlap=40, min_chunk_chars=45)
+        chunker = TextChunker(config=config)
+        meta = DocumentMetadata(
+            file_path="docs/qanun.pdf",
+            file_name="qanun.pdf",
+            title="Qanun Aceh",
+            doc_type="Regulasi_Hukum",
+            total_pages=2,
+            total_words=40,
+        )
+        noise_page = ExtractedPage(
+            page_number=1,
+            raw_text="Referensi",
+            clean_text="Referensi",
+            char_count=9,
+            word_count=1,
+        )
+        content_page = ExtractedPage(
+            page_number=2,
+            raw_text="BAB II PENANGGULANGAN BENCANA\nPasal 4\nPemerintah Aceh wajib menyelenggarakan sistem peringatan dini tsunami terintegrasi bagi masyarakat pesisir.",
+            clean_text="BAB II PENANGGULANGAN BENCANA\nPasal 4\nPemerintah Aceh wajib menyelenggarakan sistem peringatan dini tsunami terintegrasi bagi masyarakat pesisir.",
+            char_count=148,
+            word_count=18,
+        )
+        doc = ParsedDocument(
+            metadata=meta,
+            pages=[noise_page, content_page],
+            full_clean_text=content_page.clean_text,
+        )
+
+        chunks = chunker.chunk_document(doc)
+        assert len(chunks) == 1
+        assert chunks[0].page_number == 2
+        assert "BAB II" in chunks[0].section_heading
+
