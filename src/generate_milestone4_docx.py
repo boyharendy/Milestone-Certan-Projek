@@ -168,7 +168,7 @@ def _add_front_matter(doc: Document, summary: Dict[str, Any]) -> None:
         f"dan {summary['total_invalid_citations']} sitasi fiktif), akurasi penolakan kueri out-of-domain sebesar "
         f"{ood_rate_id}%, serta pemulihan self-correction berhasil pada "
         f"{summary['self_correction_scenarios_recovered']} skenario galat. Seluruh rangkaian pengujian otomatis "
-        "proyek sebanyak 124 unit dan integration test dinyatakan lulus penuh tanpa kegagalan.",
+        "proyek sebanyak 123 unit dan integration test dinyatakan lulus penuh tanpa kegagalan.",
     )
     add_body_para(
         doc,
@@ -548,7 +548,7 @@ def _add_chapter_5(doc: Document, payload: Dict[str, Any]) -> None:
         doc,
         SCREENSHOT_DIR / "ss_terminal_pytest.png",
         "Gambar 5.4",
-        "Tangkapan layar hasil pengujian otomatis pytest untuk keseluruhan proyek Milestone 1–4 (124 passed)",
+        "Tangkapan layar hasil pengujian otomatis pytest untuk keseluruhan proyek Milestone 1–4 (123 passed)",
         width_cm=14.2,
     )
     doc.add_page_break()

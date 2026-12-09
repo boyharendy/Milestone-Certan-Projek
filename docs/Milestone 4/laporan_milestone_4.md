@@ -33,7 +33,7 @@
 
 Chatbot berbasis teks konvensional memiliki keterbatasan fundamental dalam skenario kedaruratan kebencanaan karena tidak memiliki akses langsung ke basis data operasional maupun eksekutor algoritma optimasi. Pada Milestone 4, Kelompok 18 membangun arsitektur orkestrasi agen cerdas terpadu untuk **Pusdalops PB BPBD Kota Banda Aceh** melalui jalur backend dan antarmuka baris perintah (CLI). Sistem ini menggabungkan penalaran model bahasa besar via **Google GenAI SDK**, temu balik memori semantik korpus **ChromaDB + Full-Corpus Okapi BM25** (Milestone 3), solver rute **A\*** dan jaringan jalan riil **OpenStreetMap** (Milestone 1–2), optimasi alokasi armada **Genetic Algorithm**, pemantauan gempa resmi **BMKG TEWS**, serta basis data operasional **SQLite** melalui server standar **FastMCP** (`stdio` JSON-RPC).
 
-Pengujian kuantitatif langsung (*live*) terhadap 6 skenario uji terstruktur mencatat tingkat kelulusan sempurna **`6/6` (`100.0%`)**, **`Grounding Pass Rate` `100.0%`**, **`Citation Precision` `100.0%`** (`4` sitasi valid / `0` sitasi palsu), **`OOD Rejection Accuracy` `100.0%`**, serta pemulihan **`Self-Correction` `2/2`** skenario galat tanpa kegagalan sistem. Seluruh suite pengujian otomatis proyek juga lulus penuh sebanyak **`124` unit & integration test** (`0` gagal, `0` dilewati).
+Pengujian kuantitatif langsung (*live*) terhadap 6 skenario uji terstruktur mencatat tingkat kelulusan sempurna **`6/6` (`100.0%`)**, **`Grounding Pass Rate` `100.0%`**, **`Citation Precision` `100.0%`** (`4` sitasi valid / `0` sitasi palsu), **`OOD Rejection Accuracy` `100.0%`**, serta pemulihan **`Self-Correction` `2/2`** skenario galat tanpa kegagalan sistem. Seluruh suite pengujian otomatis proyek juga lulus penuh sebanyak **`123` unit & integration test** (`0` gagal, `0` dilewati).
 
 **Kata Kunci:** `ReAct Agent`, `Model Context Protocol`, `FastMCP`, `Google GenAI`, `RAG Grounding`, `Self-Correction`, `BPBD Banda Aceh`
 
@@ -43,7 +43,7 @@ Pengujian kuantitatif langsung (*live*) terhadap 6 skenario uji terstruktur menc
 > - **Skenario Uji Live Lulus:** `6/6` (`100.0%`) | Rata-rata `2.33` langkah & `15488.73 ms`
 > - **Grounding & Sitasi:** Grounding `100.0%` | Presisi Sitasi `100.0%` (`4/4` valid) | Penolakan OOD `100.0%` (`S6`: `top_score = 0.3049 < 0.50`)
 > - **Pemulihan Mandiri (*Self-Correction*):** `2/2` skenario (`S3` typo simpul graf & `S4` GA infeasible dengan pengecekan armada `READY` di SQLite)
-> - **Suite Pengujian Otomatis (TDD):** `124 passed` mencakup seluruh modul M1–M4, *roundtrip* protokol `stdio` FastMCP nyata, dan validasi format `.docx`
+> - **Suite Pengujian Otomatis (TDD):** `123 passed` mencakup seluruh modul M1–M4, *roundtrip* protokol `stdio` FastMCP nyata, dan validasi format `.docx`
 
 ---
 
@@ -246,8 +246,8 @@ Tiga tangkapan layar terminal Windows PowerShell di bawah ini memverifikasi ekse
 2. **Evaluasi Live 6 Skenario Multi-Langkah (`uv run python -m src.benchmark_agent`):**
    ![Output Terminal Benchmark 6 Skenario](../../output/screenshots/ss_terminal_benchmark.png)
 
-3. **Verifikasi Suite Pengujian Otomatis (`uv run pytest`: `124 passed`):**
-   ![Output Terminal Pytest 124 Passed](../../output/screenshots/ss_terminal_pytest.png)
+3. **Verifikasi Suite Pengujian Otomatis (`uv run pytest`: `123 passed`):**
+   ![Output Terminal Pytest 123 Passed](../../output/screenshots/ss_terminal_pytest.png)
 
 ---
 
@@ -427,7 +427,7 @@ Pastikan `GEMINI_API_KEY` (dan opsional `GEMINI_MODEL`) telah terkonfigurasi di 
    uv run pytest tests/test_bpbd_db.py tests/test_mcp_server.py tests/test_agent_core.py tests/test_real_map_and_bmkg.py tests/test_milestone4_docx.py -v
    ```
 
-4. **Menjalankan Keseluruhan Suite Pengujian Proyek (`124 passed`):**
+4. **Menjalankan Keseluruhan Suite Pengujian Proyek (`123 passed`):**
    ```powershell
    uv run pytest -v
    ```
@@ -452,4 +452,4 @@ Pastikan `GEMINI_API_KEY` (dan opsional `GEMINI_MODEL`) telah terkonfigurasi di 
 
 ---
 
-*Dengan fondasi orkestrasi agen backend, basis data operasional SQLite terkalibrasi GPS Banda Aceh, 9 alat FastMCP tervalidasi Pydantic, dan verifikator anti-halusinasi yang telah lulus uji penuh (`6/6 PASS` & `124 passed`), Milestone 4 siap dilanjutkan ke tahap integrasi antarmuka berikutnya.*
+*Dengan fondasi orkestrasi agen backend, basis data operasional SQLite terkalibrasi GPS Banda Aceh, 9 alat FastMCP tervalidasi Pydantic, dan verifikator anti-halusinasi yang telah lulus uji penuh (`6/6 PASS` & `123 passed`), Milestone 4 siap dilanjutkan ke tahap integrasi antarmuka berikutnya.*

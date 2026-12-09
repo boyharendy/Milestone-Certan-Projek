@@ -4,7 +4,7 @@ Repositori ini mengembangkan prototipe sistem pendukung keputusan mitigasi dan e
 - **Milestone 1:** Memodelkan jaringan evakuasi sebagai graf dan membandingkan *Uniform Cost Search* (UCS) dengan *A\** Search.
 - **Milestone 2:** Mengimplementasikan *Genetic Algorithm* (GA) untuk mengoptimasi alokasi titik bahaya kepada armada evakuasi dan shelter berdasarkan matriks waktu tempuh OSMnx.
 - **Milestone 3:** Membangun memori semantik perusahaan (*Enterprise Knowledge Base*) menggunakan basis data vektor persisten **ChromaDB**, model **Sentence-Transformers** multilingual, dan **True Hybrid Search** (`Dense + BM25`) berbasis ambang batas untuk menolak kueri di luar domain (*out-of-domain*).
-- **Milestone 4:** Mengorkestrasi agen otonom **ReAct (`Thought → Action → Observation`)** berbasis **Google GenAI SDK** yang terhubung ke server alat standar **FastMCP (*stdio*)**, basis data operasional **SQLite**, solver **A\*** & **GA**, memori **ChromaDB**, serta mekanisme **self-correction** dan **verifikasi sitasi anti-halusinasi**.
+- **Milestone 4:** Mengorkestrasi agen otonom **ReAct (`Thought → Action → Observation`)** berbasis **Google GenAI SDK** yang terhubung ke server alat standar **FastMCP (*stdio*)**, basis data operasional **SQLite**, solver **A\*** & **GA**, memori **ChromaDB**, serta mekanisme **self-correction** dan **verifikasi sitasi anti-halusinasi** via CLI *(integrasi UI Web interaktif direncanakan pada Milestone 5)*.
 
 ---
 
@@ -90,7 +90,6 @@ Milestone/
 │   ├── graph_model.py                  # Representasi graf evakuasi Banda Aceh
 │   ├── grounding.py                    # Verifikator sitasi RAG & guardrail penolakan OOD
 │   ├── heuristics.py                   # Heuristik Euclidean untuk A*
-│   ├── map_builder.py                  # Pembuat peta interaktif Folium/OpenStreetMap Banda Aceh
 │   ├── mcp_client.py                   # Klien MCP stdio asinkron persisten
 │   ├── mcp_schemas.py                  # Skema validasi Pydantic v2 untuk seluruh alat MCP
 │   ├── mcp_server.py                   # Server alat FastMCP (9 alat operasional & geospasial)
@@ -99,12 +98,12 @@ Milestone/
 │   ├── visualize.py                    # Visualisasi kinerja graf Milestone 1
 │   ├── visualize_map.py                # Visualisasi rute evakuasi peta riil
 │   └── visualize_milestone4.py         # Generator diagram, grafik KPI, & tangkapan terminal M4
-├── tests/                              # Suite Pengujian Otomatis (124 Unit Tests)
+├── tests/                              # Suite Pengujian Otomatis (123 Unit Tests)
 │   ├── test_agent_core.py              # Pengujian ReAct loop, self-correction, & grounding verifier
 │   ├── test_bpbd_db.py                 # Pengujian skema SQLite, seed 6 shelter, & transaksi atomik
 │   ├── test_mcp_server.py              # Pengujian 9 handler FastMCP & roundtrip MCP stdio riil
 │   ├── test_milestone4_docx.py         # Pengujian validasi format monokrom formal Grup18-Tugas04.docx
-│   ├── test_real_map_and_bmkg.py       # Pengujian router OSM Banda Aceh, feed BMKG, & peta Folium
+│   ├── test_real_map_and_bmkg.py       # Pengujian router OSM Banda Aceh & feed gempa BMKG live
 │   ├── test_pdf_parser.py              # Pengujian parser teks, normalisasi, & pemindaian rekursif
 │   ├── test_chunker.py                 # Pengujian recursive chunking & overlap
 │   ├── test_vector_store.py            # Pengujian ChromaDB persisten & hybrid filter
@@ -113,7 +112,6 @@ Milestone/
 │   ├── test_data_loader.py             # Pengujian matriks jarak dan peta
 │   ├── test_search.py                  # Pengujian model graf dan optimalitas UCS/A*
 │   └── test_solver.py                  # Pengujian operator dan penalti GA
-├── app.py                              # Dashboard web interaktif Banda Aceh (Streamlit + Folium)
 ├── pyproject.toml                      # Konfigurasi proyek dan dependensi uv
 ├── uv.lock                             # Versi dependensi terkunci
 └── README.md
@@ -197,11 +195,11 @@ Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` pada 2
   9. `cek_gempa_bmkg_live`: Feed gempa terkini resmi BMKG TEWS (`data.bmkg.go.id`) + status Aceh (`src/bmkg_service.py`).
 - **Protokol Nyata:** `MCPToolClient` terhubung ke `src.mcp_server` lewat transport resmi **MCP `stdio`** JSON-RPC.
 
-### 2. Agen ReAct, Self-Correction, Grounding Verifier, & Aplikasi Peta (`agent_core.py`, `grounding.py`, `app.py`)
+### 2. Agen ReAct, Self-Correction, & Grounding Verifier (`agent_core.py`, `grounding.py`)
 - **Siklus Penalaran:** `Thought → Action → Action Input → Observation` otonom dengan loop breaker panggilan duplikat, batas iterasi (`max_steps=8`), dan fallback model otomatis (`gemini-2.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.5-flash`).
-- **Self-Correction Otonom:** Saat server MCP mengembalikan error terstruktur (`INVALID_NODE`, `INFEASIBLE_ALLOCATION`), agen membaca saran perbaikan dan mengoreksi argumen pada langkah berikutnya.
+- **Self-Correction Otonom:** Saat server MCP mengembalikan error terstruktur (`INVALID_NODE`, `INFEASIBLE_ALLOCATION`), agen membaca saran perbaikan dan mengoreksi argumen pada langkah berikutnya (termasuk inspeksi armada `READY` di SQLite).
 - **Anti-Halusinasi:** `verify_grounding` mengaudit setiap `[Sumber: <file>, Hal. <n>]` terhadap observasi RAG dan menerapkan penolakan aman otomatis bila hasil RAG berstatus `rejected_out_of_domain`.
-- **Dashboard Peta Interaktif (`app.py`):** Aplikasi web **Streamlit + Folium** yang menyatukan peta jalan raya Banda Aceh klik-untuk-rute, simulasi blokade jalan, optimasi GA & form dispatch SQLite, monitor gempa BMKG live, dan antarmuka chat Agen ReAct.
+- **Antarmuka CLI & Rencana Lanjutan:** Milestone 4 difokuskan pada orkestrasi backend, server alat FastMCP, dan eksekusi CLI (`src/agent_core.py`); pembangunan antarmuka web interaktif akan dikerjakan pada **Milestone 5**.
 
 ### 3. Hasil Evaluasi Live 6 Skenario (`benchmark_agent.py`)
 | Skenario Uji | Fokus Rubrik | Langkah | Self-Correction | Status |
@@ -232,11 +230,11 @@ cd Milestone-Certan-Projek
 uv sync
 ```
 
-### 2. Menjalankan Seluruh Pengujian Otomatis (124 Unit Tests)
+### 2. Menjalankan Seluruh Pengujian Otomatis (123 Unit Tests)
 ```powershell
 uv run pytest -v
 ```
-*Hasil: 124 passed (mencakup seluruh modul fungsional Milestone 1–4 serta validasi sitasi rentang & format laporan formal).*
+*Hasil: 123 passed (mencakup seluruh modul fungsional Milestone 1–4 serta validasi sitasi rentang & format laporan formal).*
 
 Untuk pengujian khusus modul Milestone 3:
 ```powershell
@@ -272,11 +270,7 @@ uv run python -m src.knowledge_base.indexer --reset
   uv run python -m src.visualize_map
   ```
 
-### 7. Menjalankan Agen ReAct + FastMCP + Aplikasi Peta Interaktif Banda Aceh
-- **Menjalankan Dashboard Web Peta Interaktif Banda Aceh (`app.py`):**
-  ```powershell
-  uv run streamlit run app.py
-  ```
+### 7. Menjalankan Agen ReAct + FastMCP via CLI (Milestone 4)
 - **Kueri Interaktif Agen ReAct (terhubung ke FastMCP `stdio`):**
   ```powershell
   uv run python -m src.agent_core --query "Cek status shelter terbuka dan rangkum SOP peran Pusdalops PB saat peringatan tsunami"
@@ -284,6 +278,10 @@ uv run python -m src.knowledge_base.indexer --reset
 - **Menjalankan Suite Evaluasi 6 Skenario Live (`output/agent_transcripts.*`):**
   ```powershell
   uv run python -m src.benchmark_agent
+  ```
+- **Menjalankan Server FastMCP secara Standalone (`stdio`):**
+  ```powershell
+  uv run python -m src.mcp_server
   ```
 - **Membuat Ulang Grafik KPI & Dokumen Laporan Resmi Word (`Grup18-Tugas04.docx`):**
   ```powershell
