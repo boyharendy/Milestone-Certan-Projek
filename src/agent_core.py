@@ -193,7 +193,8 @@ class GeminiReActBrain:
 
     def _call_gemini_sync(self, system_prompt: str, user_payload: str) -> Dict[str, Any]:
         last_error: Optional[Exception] = None
-        for attempt in range(2):
+        max_attempts = 4
+        for attempt in range(max_attempts):
             saw_rate_or_server_err = False
             for model in self._candidate_models():
                 try:
@@ -216,9 +217,10 @@ class GeminiReActBrain:
                             saw_rate_or_server_err = True
                         continue
                     raise
-            if attempt == 0 and saw_rate_or_server_err and last_error is not None:
+            if attempt < max_attempts - 1 and saw_rate_or_server_err and last_error is not None:
                 match = _RETRY_DELAY_RE.search(str(last_error))
-                delay = min(20.0, max(2.0, float(match.group(1)) + 1.0)) if match else 6.0
+                default_delay = min(20.0, 4.0 * (attempt + 1))
+                delay = min(20.0, max(2.0, float(match.group(1)) + 1.0)) if match else default_delay
                 time.sleep(delay)
                 continue
             break

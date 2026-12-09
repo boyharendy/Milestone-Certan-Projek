@@ -388,3 +388,76 @@ def test_react_agent_breaks_duplicate_tool_loop():
 
     assert res.status in {"completed", "max_steps_reached"}
     assert len(client.invocations) == 1
+
+
+def test_eval_s4_requires_fleet_check_before_feasible_retry():
+    from src.agent_core import AgentResponse, ReActStep
+    from src.benchmark_agent import _eval_s4_self_corr_infeasible
+    from src.bpbd_db import BPBDDatabase
+    from src.grounding import verify_grounding
+
+    empty_grounding = verify_grounding("ok", [])
+    db = BPBDDatabase()
+
+    # Jumping directly without cek_armada_evakuasi must fail S4 rubric evaluator
+    skipped_res = AgentResponse(
+        query="S4",
+        final_answer="ok",
+        status="completed",
+        steps=(
+            ReActStep(1, "try 2x300", "optimasi_alokasi_armada", {"num_trucks": 2, "truck_capacity": 300}, {"ok": False}, False, False, 1.0),
+            ReActStep(2, "retry 5x600", "optimasi_alokasi_armada", {"num_trucks": 5, "truck_capacity": 600}, {"ok": True}, True, True, 1.0),
+        ),
+        grounding=empty_grounding,
+        self_correction_count=1,
+        model_used="stub",
+        total_latency_ms=2.0,
+    )
+    passed_skip, _ = _eval_s4_self_corr_infeasible(skipped_res, db)
+    assert passed_skip is False
+
+    # Inspecting READY fleet via cek_armada_evakuasi before feasible retry must pass
+    checked_res = AgentResponse(
+        query="S4",
+        final_answer="ok",
+        status="completed",
+        steps=(
+            ReActStep(1, "try 2x300", "optimasi_alokasi_armada", {"num_trucks": 2, "truck_capacity": 300}, {"ok": False}, False, False, 1.0),
+            ReActStep(2, "check ready fleet", "cek_armada_evakuasi", {"status": "READY"}, {"ok": True}, True, True, 1.0),
+            ReActStep(3, "retry 6x600", "optimasi_alokasi_armada", {"num_trucks": 6, "truck_capacity": 600}, {"ok": True}, True, False, 1.0),
+        ),
+        grounding=empty_grounding,
+        self_correction_count=1,
+        model_used="stub",
+        total_latency_ms=3.0,
+    )
+    passed_checked, note = _eval_s4_self_corr_infeasible(checked_res, db)
+    assert passed_checked is True
+    assert "fleet_checked=True" in note
+
+
+def test_gemini_brain_retries_transient_503_across_multiple_attempts(monkeypatch):
+    import src.agent_core as ac
+
+    attempts = {"count": 0}
+    monkeypatch.setattr(ac.time, "sleep", lambda _: None)
+
+    class _FakeResp:
+        text = '{"thought": "ok", "action": "final_answer", "action_input": {}, "final_answer": "Berhasil"}'
+
+    class _FakeModels:
+        def generate_content(self, model, contents, config):
+            attempts["count"] += 1
+            # Fail the first 2 full rounds across all candidate models with 503 UNAVAILABLE
+            if attempts["count"] <= 6:
+                raise RuntimeError("503 UNAVAILABLE")
+            return _FakeResp()
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    brain = ac.GeminiReActBrain(api_key="dummy-test-key", model_name="gemini-3.5-flash-lite")
+    brain.client = _FakeClient()
+    parsed = brain._call_gemini_sync("sys", "payload")
+    assert parsed["action"] == "final_answer"
+    assert attempts["count"] > 6
