@@ -309,19 +309,30 @@ def handle_optimasi_alokasi_armada(
     solver = TsunamiVRPGeneticAlgorithm(str(resolved_matrix), settings)
     evo = solver.evolve()
     summary = solver.summarize_plan(evo["best_chromosome"])
+    total_demand = int(sum(solver.demands))
+    total_provided_capacity = int(args.num_trucks * args.truck_capacity)
 
     if not summary["is_feasible"]:
+        enriched_details = {
+            **summary,
+            "total_demand": total_demand,
+            "total_provided_capacity": total_provided_capacity,
+            "num_danger_zones": int(solver.num_dangers),
+            "zone_demands": dict(zip(solver.danger_ids, solver.demands)),
+        }
         return _err(
             code="INFEASIBLE_ALLOCATION",
             message=(
-                f"Alokasi {args.num_trucks} truk kapasitas {args.truck_capacity} jiwa belum feasible "
-                f"(penalti={summary['total_penalty']:.1f})."
+                f"Alokasi {args.num_trucks} truk kapasitas {args.truck_capacity} jiwa "
+                f"(total daya angkut {total_provided_capacity} jiwa) belum feasible untuk "
+                f"total kebutuhan {total_demand} jiwa (penalti={summary['total_penalty']:.1f})."
             ),
             suggestion=(
-                "Panggil cek_armada_evakuasi(status='READY') untuk mengecek unit READY, lalu jalankan ulang "
-                "optimasi_alokasi_armada dengan num_trucks >= 5 dan truck_capacity >= 600."
+                "Panggil cek_armada_evakuasi(status='READY') untuk mengetahui jumlah unit dan "
+                "kapasitas armada yang tersedia di database, lalu jalankan ulang optimasi_alokasi_armada "
+                "dengan parameter yang mencukupi total kebutuhan evakuasi."
             ),
-            details=summary,
+            details=enriched_details,
         )
 
     return _ok(

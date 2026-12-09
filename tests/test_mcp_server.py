@@ -146,7 +146,12 @@ def test_optimasi_alokasi_armada_feasible_infeasible_and_validation():
     assert infeasible["ok"] is False
     assert infeasible["error"]["code"] == "INFEASIBLE_ALLOCATION"
     assert "cek_armada_evakuasi" in infeasible["error"]["suggestion"]
+    assert "num_trucks >= 5" not in infeasible["error"]["suggestion"]
+    assert "truck_capacity >= 600" not in infeasible["error"]["suggestion"]
     assert infeasible["error"]["details"]["is_feasible"] is False
+    assert infeasible["error"]["details"]["total_demand"] == 2000
+    assert infeasible["error"]["details"]["total_provided_capacity"] == 600
+    assert infeasible["error"]["details"]["num_danger_zones"] == 5
 
     neg_err = json.loads(handle_optimasi_alokasi_armada(num_trucks=-1, truck_capacity=600))
     assert neg_err["ok"] is False
