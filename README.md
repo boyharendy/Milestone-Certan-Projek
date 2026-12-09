@@ -99,7 +99,7 @@ Milestone/
 │   ├── visualize.py                    # Visualisasi kinerja graf Milestone 1
 │   ├── visualize_map.py                # Visualisasi rute evakuasi peta riil
 │   └── visualize_milestone4.py         # Generator diagram, grafik KPI, & tangkapan terminal M4
-├── tests/                              # Suite Pengujian Otomatis (122 Unit Tests)
+├── tests/                              # Suite Pengujian Otomatis (124 Unit Tests)
 │   ├── test_agent_core.py              # Pengujian ReAct loop, self-correction, & grounding verifier
 │   ├── test_bpbd_db.py                 # Pengujian skema SQLite, seed 6 shelter, & transaksi atomik
 │   ├── test_mcp_server.py              # Pengujian 9 handler FastMCP & roundtrip MCP stdio riil
@@ -209,11 +209,11 @@ Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` pada 2
 | `S1_RAG_SOP_TES` | Efisiensi RAG & sitasi presisi (`Hal. 34, 37, 98`) | 1 | 0 | **PASS** |
 | `S2_MULTI_STEP_EMERGENCY` | Orkestrasi lintas DB 6-shelter + GA + RAG SOP | 4 | 0 | **PASS** |
 | `S3_SELF_CORRECTION_TYPO` | Pemulihan typo simpul (`Ulee Leu` → `Ulee_Lheue`) + blokade jalan | 2 | 1 | **PASS** |
-| `S4_SELF_CORRECTION_INFEASIBLE` | Pemulihan alokasi GA infeasible (`2x300` → `5x600`) | 2 | 1 | **PASS** |
+| `S4_SELF_CORRECTION_INFEASIBLE` | Pemulihan alokasi GA infeasible → cek SQLite armada `READY` → optimasi ulang (`6x600`) | 3 | 1 | **PASS** |
 | `S5_TRANSACTION_DISPATCH` | Transaksi tulis atomik SQLite & verifikasi log | 3 | 0 | **PASS** |
-| `S6_OOD_HALLUCINATION_GUARD` | Penolakan kueri OOD (`score=0.2435 < 0.50`) | 1 | 0 | **PASS** |
+| `S6_OOD_HALLUCINATION_GUARD` | Penolakan kueri OOD (`score=0.3049 < 0.50`) | 1 | 0 | **PASS** |
 
-- **Ringkasan Metrik:** Skenario Lulus **6/6 (100.0%)**, Grounding **100.0%**, Citation Precision **100.0% (4/4 valid)**, OOD Rejection **100.0%**, Self-Correction Recovered **2/2**, rata-rata `2.17` langkah & latensi `12944.48 ms`.
+- **Ringkasan Metrik:** Skenario Lulus **6/6 (100.0%)**, Grounding **100.0%**, Citation Precision **100.0% (4/4 valid)**, OOD Rejection **100.0%**, Self-Correction Recovered **2/2**, rata-rata `2.33` langkah & latensi `15488.73 ms`.
 - **Berkas Output, Visual, & Laporan Resmi:** [output/agent_transcripts.json](output/agent_transcripts.json), [output/agent_transcripts.md](output/agent_transcripts.md), [output/m4_architecture_diagram.png](output/m4_architecture_diagram.png), [output/m4_evaluation_metrics.png](output/m4_evaluation_metrics.png), [docs/Milestone 4/laporan_milestone_4.md](docs/Milestone%204/laporan_milestone_4.md), dan [docs/Milestone 4/Grup18-Tugas04.docx](docs/Milestone%204/Grup18-Tugas04.docx).
 
 ---
@@ -232,11 +232,11 @@ cd Milestone-Certan-Projek
 uv sync
 ```
 
-### 2. Menjalankan Seluruh Pengujian Otomatis (122 Unit Tests)
+### 2. Menjalankan Seluruh Pengujian Otomatis (124 Unit Tests)
 ```powershell
 uv run pytest -v
 ```
-*Hasil: 122 passed (119 pengujian fungsional Milestone 1–4 + 3 pengujian validasi sitasi rentang & format laporan formal).*
+*Hasil: 124 passed (mencakup seluruh modul fungsional Milestone 1–4 serta validasi sitasi rentang & format laporan formal).*
 
 Untuk pengujian khusus modul Milestone 3:
 ```powershell

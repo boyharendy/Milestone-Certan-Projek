@@ -33,17 +33,17 @@
 
 Chatbot berbasis teks konvensional memiliki keterbatasan fundamental dalam skenario kedaruratan kebencanaan karena tidak memiliki akses langsung ke basis data operasional maupun eksekutor algoritma optimasi. Pada Milestone 4, Kelompok 18 membangun arsitektur orkestrasi agen cerdas terpadu untuk **Pusdalops PB BPBD Kota Banda Aceh** melalui jalur backend dan antarmuka baris perintah (CLI). Sistem ini menggabungkan penalaran model bahasa besar via **Google GenAI SDK**, temu balik memori semantik korpus **ChromaDB + Full-Corpus Okapi BM25** (Milestone 3), solver rute **A\*** dan jaringan jalan riil **OpenStreetMap** (Milestone 1–2), optimasi alokasi armada **Genetic Algorithm**, pemantauan gempa resmi **BMKG TEWS**, serta basis data operasional **SQLite** melalui server standar **FastMCP** (`stdio` JSON-RPC).
 
-Pengujian kuantitatif langsung (*live*) terhadap 6 skenario uji terstruktur mencatat tingkat kelulusan sempurna **`6/6` (`100.0%`)**, **`Grounding Pass Rate` `100.0%`**, **`Citation Precision` `100.0%`** (`4` sitasi valid / `0` sitasi palsu), **`OOD Rejection Accuracy` `100.0%`**, serta pemulihan **`Self-Correction` `2/2`** skenario galat tanpa kegagalan sistem. Seluruh suite pengujian otomatis proyek juga lulus penuh sebanyak **`119` unit & integration test** (`0` gagal, `0` dilewati).
+Pengujian kuantitatif langsung (*live*) terhadap 6 skenario uji terstruktur mencatat tingkat kelulusan sempurna **`6/6` (`100.0%`)**, **`Grounding Pass Rate` `100.0%`**, **`Citation Precision` `100.0%`** (`4` sitasi valid / `0` sitasi palsu), **`OOD Rejection Accuracy` `100.0%`**, serta pemulihan **`Self-Correction` `2/2`** skenario galat tanpa kegagalan sistem. Seluruh suite pengujian otomatis proyek juga lulus penuh sebanyak **`124` unit & integration test** (`0` gagal, `0` dilewati).
 
 **Kata Kunci:** `ReAct Agent`, `Model Context Protocol`, `FastMCP`, `Google GenAI`, `RAG Grounding`, `Self-Correction`, `BPBD Banda Aceh`
 
 > [!IMPORTANT]
 > **Ringkasan Capaian Utama Milestone 4 (Terverifikasi Live & Pytest)**
 > - **Model LLM Aktif:** `gemini-3.5-flash-lite` (fallback otomatis dari `gemini-2.5-flash` sesuai dukungan akun Google AI)
-> - **Skenario Uji Live Lulus:** `6/6` (`100.0%`) | Rata-rata `2.17` langkah & `12944.48 ms`
-> - **Grounding & Sitasi:** Grounding `100.0%` | Presisi Sitasi `100.0%` (`4/4` valid) | Penolakan OOD `100.0%` (`S6`: `top_score = 0.2435 < 0.50`)
-> - **Pemulihan Mandiri (*Self-Correction*):** `2/2` skenario (`S3` typo simpul graf & `S4` alokasi GA *infeasible*)
-> - **Suite Pengujian Otomatis (TDD):** `122 passed` (`119` pengujian inti M1–M4 pada bukti terminal + `3` pengujian validasi sitasi rentang & format laporan `.docx`) termasuk *roundtrip* protokol `stdio` FastMCP nyata
+> - **Skenario Uji Live Lulus:** `6/6` (`100.0%`) | Rata-rata `2.33` langkah & `15488.73 ms`
+> - **Grounding & Sitasi:** Grounding `100.0%` | Presisi Sitasi `100.0%` (`4/4` valid) | Penolakan OOD `100.0%` (`S6`: `top_score = 0.3049 < 0.50`)
+> - **Pemulihan Mandiri (*Self-Correction*):** `2/2` skenario (`S3` typo simpul graf & `S4` GA infeasible dengan pengecekan armada `READY` di SQLite)
+> - **Suite Pengujian Otomatis (TDD):** `124 passed` mencakup seluruh modul M1–M4, *roundtrip* protokol `stdio` FastMCP nyata, dan validasi format `.docx`
 
 ---
 
@@ -140,7 +140,7 @@ Server `FastMCP("bpbd-banda-aceh-mcp")` ([src/mcp_server.py](../../src/mcp_serve
 | `cek_armada_evakuasi` | SQLite `fleet_units` | Filter `status` (`READY`, `DEPLOYED`, `MAINTENANCE`); mengembalikan unit & `total_ready_capacity`. |
 | `hitung_rute_evakuasi` | `EvacuationGraph` **A\*** (M1) | `start_node` & daftar `blocked_edges` (`<Asal>-<Tujuan>`). Mengembalikan `INVALID_NODE` + saran (`Ulee_Lheue`) atau `INVALID_EDGE_FORMAT`. |
 | `hitung_rute_osm_riil` | **OSMnx Banda Aceh Router** | Koordinat `origin_lat [5.40..5.70]`, `origin_lon [95.15..95.50]`, `blocked_lat`/`blocked_lon` berpasangan, `blocked_radius_m [10..5000]`, `congestion_factor [1..5]`. Mengembalikan jarak km riil, ETA mobil & jalan kaki, nama jalan, & alternatif shelter. |
-| `optimasi_alokasi_armada` | **GA Solver** + `distance_matrix.json` (M2) | `num_trucks [1..20]`, `truck_capacity [50..5000]`, `seed [0..100000]`. Jika `total_penalty > 0`, mengembalikan `INFEASIBLE_ALLOCATION` beserta rekomendasi cek armada & parameter minimum. |
+| `optimasi_alokasi_armada` | **GA Solver** + `distance_matrix.json` (M2) | `num_trucks [1..20]`, `truck_capacity [50..5000]`, `seed [0..100000]`. Jika `total_penalty > 0`, mengembalikan `INFEASIBLE_ALLOCATION` beserta diagnostik `total_demand`, `num_danger_zones`, `zone_demands`, & arahan mengecek `cek_armada_evakuasi(status='READY')`. |
 | `catat_penugasan_evakuasi` | SQLite `dispatch_logs` | Transaksi tulis atomik (`evacuee_count [1..50000]`, `truck_ids [1..20]`, `notes <= 300`); memvalidasi kapasitas shelter & armada `READY` tanpa merusak state bila gagal. |
 | `cek_log_penugasan` | SQLite `dispatch_logs` | `limit [1..50]`, menarik log penugasan terbaru terurut menurun. |
 | `cek_gempa_bmkg_live` | **BMKG TEWS** (`src/bmkg_service.py`) | Mengakses `data.bmkg.go.id/DataMKG/TEWS/autogempa.json`, menghitung jarak ke Banda Aceh dan level siaga (`SIAGA_TSUNAMI` / `WASPADA` / `AMAN`), dengan fallback `BMKG_OFFLINE`. |
@@ -218,12 +218,12 @@ Evaluasi dieksekusi *end-to-end* melalui perintah `uv run python -m src.benchmar
 
 | Skenario Uji | Fokus Rubrik | Langkah | SC | Latensi Total | Status | Alat yang Dipanggil |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| `S1_RAG_SOP_TES` | Efisiensi tool selection & Grounded Citations | `1` | `0` | `26199.97 ms` | **PASS** | `cari_dokumen_sop` |
-| `S2_MULTI_STEP_EMERGENCY` | ReAct Loop multi-langkah lintas DB, GA, & RAG | `4` | `0` | `24399.66 ms` | **PASS** | `cek_armada_evakuasi`, `cek_status_shelter`, `optimasi_alokasi_armada`, `cari_dokumen_sop` |
-| `S3_SELF_CORRECTION_TYPO` | Validasi JSON ketat MCP & koreksi diri otonom | `2` | `1` | `6618.79 ms` | **PASS** | `hitung_rute_evakuasi` (2x) |
-| `S4_SELF_CORRECTION_INFEASIBLE` | Penanganan error operasional GA & optimasi ulang | `2` | `1` | `12484.78 ms` | **PASS** | `optimasi_alokasi_armada` (2x) |
-| `S5_TRANSACTION_DISPATCH` | Interoperabilitas transaksi tulis MCP ke SQLite | `3` | `0` | `5288.61 ms` | **PASS** | `catat_penugasan_evakuasi`, `cek_status_shelter`, `cek_log_penugasan` |
-| `S6_OOD_HALLUCINATION_GUARD` | Hard OOD refusal & zero hallucination | `1` | `0` | `2675.04 ms` | **PASS** | `cari_dokumen_sop` |
+| `S1_RAG_SOP_TES` | Efisiensi tool selection & Grounded Citations | `1` | `0` | `11114.23 ms` | **PASS** | `cari_dokumen_sop` |
+| `S2_MULTI_STEP_EMERGENCY` | ReAct Loop multi-langkah lintas DB, GA, & RAG | `4` | `0` | `47666.58 ms` | **PASS** | `cek_armada_evakuasi`, `cek_status_shelter`, `optimasi_alokasi_armada`, `cari_dokumen_sop` |
+| `S3_SELF_CORRECTION_TYPO` | Validasi JSON ketat MCP & koreksi diri otonom | `2` | `1` | `2918.54 ms` | **PASS** | `hitung_rute_evakuasi` (2x) |
+| `S4_SELF_CORRECTION_INFEASIBLE` | Penanganan error operasional GA dengan cek DB & optimasi ulang | `3` | `1` | `5875.94 ms` | **PASS** | `optimasi_alokasi_armada`, `cek_armada_evakuasi`, `optimasi_alokasi_armada` |
+| `S5_TRANSACTION_DISPATCH` | Interoperabilitas transaksi tulis MCP ke SQLite | `3` | `0` | `23661.71 ms` | **PASS** | `catat_penugasan_evakuasi`, `cek_status_shelter`, `cek_log_penugasan` |
+| `S6_OOD_HALLUCINATION_GUARD` | Hard OOD refusal & zero hallucination | `1` | `0` | `1695.36 ms` | **PASS** | `cari_dokumen_sop` |
 
 | Metrik Evaluasi Agregat | Capaian Terukur |
 | :--- | :---: |
@@ -231,9 +231,9 @@ Evaluasi dieksekusi *end-to-end* melalui perintah `uv run python -m src.benchmar
 | **Tingkat Kelulusan Skenario (`scenario_pass_rate_percent`)** | **`6 / 6` (`100.0%`)** |
 | **Grounding Pass Rate (`grounding_pass_rate_percent`)** | **`100.0%`** |
 | **Presisi Sitasi (`citation_precision_percent`)** | **`100.0%`** (`4` valid / `0` invalid) |
-| **Akurasi Penolakan OOD (`ood_rejection_accuracy_percent`)** | **`100.0%`** (`S6`: `top_score = 0.2435 < 0.50`) |
-| **Pemulihan Self-Correction (`self_correction_scenarios_recovered`)** | **`2 / 2`** (`S3` typo rute & `S4` GA infeasible) |
-| **Rata-rata Langkah / Latensi Total** | `2.17` langkah \| `12944.48 ms` |
+| **Akurasi Penolakan OOD (`ood_rejection_accuracy_percent`)** | **`100.0%`** (`S6`: `top_score = 0.3049 < 0.50`) |
+| **Pemulihan Self-Correction (`self_correction_scenarios_recovered`)** | **`2 / 2`** (`S3` typo rute & `S4` cek armada DB lalu optimasi ulang) |
+| **Rata-rata Langkah / Latensi Total** | `2.33` langkah \| `15488.73 ms` |
 
 ![Grafik Evaluasi KPI & Latensi Milestone 4](../../output/m4_evaluation_metrics.png)
 
@@ -246,8 +246,8 @@ Tiga tangkapan layar terminal Windows PowerShell di bawah ini memverifikasi ekse
 2. **Evaluasi Live 6 Skenario Multi-Langkah (`uv run python -m src.benchmark_agent`):**
    ![Output Terminal Benchmark 6 Skenario](../../output/screenshots/ss_terminal_benchmark.png)
 
-3. **Verifikasi Suite Pengujian Otomatis (`uv run pytest`: `34 passed` M4 inti & `119 passed` saat pengambilan SS; suite terkini `122 passed`):**
-   ![Output Terminal Pytest 119 Passed](../../output/screenshots/ss_terminal_pytest.png)
+3. **Verifikasi Suite Pengujian Otomatis (`uv run pytest`: `124 passed`):**
+   ![Output Terminal Pytest 124 Passed](../../output/screenshots/ss_terminal_pytest.png)
 
 ---
 
@@ -257,75 +257,69 @@ Bagian ini menyajikan rekaman utuh siklus `Thought → Action → Observation �
 
 ### 6.1 `S1_RAG_SOP_TES` — RAG Murni Bersitasi (Kriteria TES Tsunami) [`PASS`]
 - **Query:** *Berdasarkan pedoman resmi BPBD dan standar perencanaan di korpus, jelaskan kriteria teknis lokasi dan bangunan Tempat Evakuasi Sementara (TES) tsunami beserta sitasi dokumennya.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=1` | `self_corrections=0` | `grounded=True` | `valid_citations=3` | `latency=26200.0 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=1` | `self_corrections=0` | `grounded=True` | `valid_citations=3` | `latency=11114.2 ms`
 
 ```text
---- Step 1 (9586.2 ms) ---
-Thought     : Pengguna menanyakan kriteria teknis lokasi dan bangunan Tempat Evakuasi Sementara (TES) tsunami berdasarkan pedoman resmi BPBD dan standar perencanaan di korpus, lengkap dengan sitasi dokumennya. Untuk menjawab ini secara akurat dan berbasis dokumen resmi, saya perlu mencari dokumen SOP/pedoman TES di ChromaDB menggunakan tool cari_dokumen_sop.
+--- Step 1 (7686.5 ms) ---
+Thought     : Saya perlu mencari informasi mengenai kriteria teknis lokasi dan bangunan Tempat Evakuasi Sementara (TES) tsunami berdasarkan pedoman resmi BPBD dan standar perencanaan di korpus, sehingga saya harus menggunakan alat cari_dokumen_sop.
 Action      : cari_dokumen_sop({"query": "kriteria teknis lokasi dan bangunan Tempat Evakuasi Sementara TES tsunami", "doc_type": null, "top_k": 4})
 Observation : ok=True -> status="accepted", mode="hybrid", top_score=0.8097, threshold=0.5, citation_keys=["Perencanaan Tempat Evakuasi Sementara Sunami.pdf#37", "Perencanaan Tempat Evakuasi Sementara Sunami.pdf#34", "Perencanaan Tempat Evakuasi Sementara Sunami.pdf#98", "Perencanaan Tempat Evakuasi Sementara Sunami.pdf#34"]
 
 Final Answer:
-Berdasarkan pedoman resmi BPBD dan standar perencanaan Tempat Evakuasi Sementara (TES) Tsunami, berikut adalah kriteria teknis lokasi dan bangunan TES:
-1. Kriteria Pemilihan Lokasi TES:
-   - Waktu Evakuasi (ETE): berada pada titik dengan waktu cukup untuk mencapai dan bergerak di atas elevasi rendaman [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 34].
-   - Infrastruktur & Populasi: memperhitungkan kapasitas jaringan jalan dan total populasi [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 34].
-   - Keamanan & Keselamatan terhadap hantaman gelombang tsunami [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 34].
-   - Variabel Kerentanan: dipengaruhi ETA tsunami, kepadatan bangunan/penduduk, tutupan lahan, serta kerentanan ekonomi infrastruktur [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 98].
-2. Kriteria Kapasitas dan Fungsional Bangunan TES:
-   - Luas bangunan TES bergantung pada rencana jumlah pengungsi yang ditampung [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 37].
-   - Fungsi multi-bencana (tsunami maupun banjir besar) dengan perhitungan beberapa siklus gelombang [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 37].
+Berdasarkan pedoman resmi BPBD dalam dokumen "Perencanaan Tempat Evakuasi Sementara Sunami.pdf", kriteria teknis lokasi dan bangunan TES tsunami meliputi:
+1. Kriteria Khusus Pemilihan Lokasi TES: waktu evakuasi (ETE) yang cukup hingga di atas elevasi genangan [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 34], kapasitas jaringan jalan, populasi terdampak, keamanan gelombang [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 34], serta variabel kerentanan wilayah dan ETA tsunami [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 98].
+2. Kriteria Kapasitas dan Fungsional TES: luas bangunan bergantung pada rencana jumlah pengungsi dan berfungsi multi-bencana termasuk banjir besar [Sumber: Perencanaan Tempat Evakuasi Sementara Sunami.pdf, Hal. 37].
 ```
 
 ---
 
 ### 6.2 `S2_MULTI_STEP_EMERGENCY` — Orkestrasi Multi-Langkah (SQLite + GA + RAG SOP) [`PASS`]
 - **Query:** *Siapkan briefing tanggap darurat tsunami Banda Aceh: (1) cek armada berstatus READY, (2) cek kapasitas tersisa seluruh shelter, (3) jalankan optimasi alokasi armada dengan 5 truk berkapasitas 600, lalu (4) rangkum SOP peran Pusdalops PB dalam peringatan dini tsunami.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=4` | `self_corrections=0` | `grounded=True` | `latency=24399.7 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=4` | `self_corrections=0` | `grounded=True` | `latency=47666.6 ms`
 
 ```text
---- Step 1 (6.4 ms) ---
-Thought     : Saya akan memeriksa armada evakuasi yang berstatus READY terlebih dahulu sesuai instruksi pertama.
+--- Step 1 (6.1 ms) ---
+Thought     : Melakukan pemeriksaan armada evakuasi berstatus READY sesuai instruksi pertama dalam briefing tanggap darurat tsunami.
 Action      : cek_armada_evakuasi({"status": "READY"})
 Observation : ok=True -> count=6, total_ready_capacity=3600 (TRK-01 s.d. TRK-06 @ 600)
 
---- Step 2 (10.4 ms) ---
-Thought     : Saya telah memeriksa armada evakuasi yang berstatus READY. Langkah berikutnya adalah memeriksa kapasitas tersisa dari seluruh shelter evakuasi di Banda Aceh menggunakan tool cek_status_shelter.
+--- Step 2 (7.3 ms) ---
+Thought     : Langkah pertama (cek armada READY) sudah selesai dengan observasi sukses. Sesuai instruksi briefing, langkah kedua adalah memeriksa kapasitas tersisa seluruh shelter.
 Action      : cek_status_shelter({"shelter_id": null})
 Observation : ok=True -> count=6 (Dataran_Tinggi_Mata_Ie sisa 18.800, Museum_Tsunami 2.900, TDMRC_Ulee_Lheue 1.000, Deah_Glumpang 850, Alue_Deah 820, Lambung 750; semua OPEN)
 
---- Step 3 (24.7 ms) ---
-Thought     : Saya telah memeriksa armada yang berstatus READY dan kapasitas tersisa seluruh shelter. Langkah ketiga adalah menjalankan optimasi alokasi armada dengan 5 truk berkapasitas 600 menggunakan tool optimasi_alokasi_armada.
+--- Step 3 (28.7 ms) ---
+Thought     : Langkah 1 (cek armada READY) dan langkah 2 (cek kapasitas shelter) telah sukses dijalankan. Berdasarkan instruksi briefing, langkah ketiga adalah menjalankan optimasi alokasi armada dengan 5 truk berkapasitas 600.
 Action      : optimasi_alokasi_armada({"num_trucks": 5, "truck_capacity": 600, "seed": 42})
 Observation : ok=True -> is_feasible=True, fitness=0.0711, total_time_min=10.2575, max_time_min=3.8044, total_penalty=0.0
 
---- Step 4 (137.1 ms) ---
-Thought     : Saya telah menyelesaikan tiga langkah pertama (cek armada READY, cek kapasitas shelter, dan optimasi alokasi armada). Langkah keempat adalah merangkum SOP peran Pusdalops PB dalam peringatan dini tsunami menggunakan tool cari_dokumen_sop.
-Action      : cari_dokumen_sop({"query": "peran Pusdalops PB dalam peringatan dini tsunami", "doc_type": null, "top_k": 3})
-Observation : ok=True -> status="accepted", top_score=0.6742, citation_keys=["buku_aceh_pasca_lima_belas_tahun_tsunami1.pdf#96", "a02_buku_2_provinsi_aceh_sops1.pdf#1", "buku_aceh_pasca_lima_belas_tahun_tsunami1.pdf#95"]
+--- Step 4 (105.3 ms) ---
+Thought     : Langkah 1 (cek armada READY), langkah 2 (cek kapasitas shelter), dan langkah 3 (optimasi alokasi armada) telah berhasil diselesaikan. Instruksi terakhir adalah merangkum SOP peran Pusdalops PB dalam peringatan dini tsunami.
+Action      : cari_dokumen_sop({"doc_type": null, "query": "peran Pusdalops PB peringatan dini tsunami", "top_k": 3})
+Observation : ok=True -> status="accepted", top_score=0.6851, citation_keys=["a02_buku_2_provinsi_aceh_sops1.pdf#1", "buku_aceh_pasca_lima_belas_tahun_tsunami1.pdf#96", "a02_buku_2_provinsi_aceh_sops1.pdf#20"]
 
 Final Answer:
 Ringkasan 4 bagian Briefing Tanggap Darurat Tsunami Banda Aceh:
 1. Status Armada READY: 6 unit (TRK-01 s.d. TRK-06, total kapasitas 3.600 jiwa).
 2. Sisa Kapasitas 6 Shelter (Status OPEN): Mata Ie (18.800), Museum Tsunami (2.900), TDMRC Ulee Lheue (1.000), Deah Glumpang (850), Alue Deah (820), Lambung (750).
-3. Hasil Optimasi GA (5 Truk, Kap. 600): Truck_0 (Ulee_Lheue -> TDMRC_Ulee_Lheue, 0.62 mnt), Truck_1 (Cut_Mutia -> Museum_Tsunami, 1.62 mnt), Truck_2 (Gampong_Pande -> Escape_Building_Alue_Deah, 2.73 mnt), Truck_3 (Lampulo -> Museum_Tsunami, 3.80 mnt), Truck_4 (Peunayong -> Museum_Tsunami, 1.48 mnt).
-4. Rangkuman SOP Pusdalops PB: memonitor 4 tahapan peringatan dini tsunami BMKG, mengoordinasikan pengerahan sumber daya darurat, dan menyebarluaskan informasi [Sumber: a02_buku_2_provinsi_aceh_sops1.pdf, Hal. 1] [Sumber: buku_aceh_pasca_lima_belas_tahun_tsunami1.pdf, Hal. 95-96].
+3. Hasil Optimasi GA (5 Truk, Kap. 600): Truck_0 (Ulee_Lheue -> TDMRC_Ulee_Lheue, 0.62 min), Truck_1 (Cut_Mutia -> Museum_Tsunami, 1.62 min), Truck_2 (Gampong_Pande -> Escape_Building_Alue_Deah, 2.73 min), Truck_3 (Lampulo -> Museum_Tsunami, 3.80 min), Truck_4 (Peunayong -> Museum_Tsunami, 1.48 min).
+4. Rangkuman SOP Pusdalops PB: Piket Siaga Pusdalops PB menganalisis peringatan dini BMKG pasca aktivasi kodal darurat bencana serta memberikan legitimasi arahan kepada Kodal Darurat Aceh untuk penyebaran status arahan lebih lanjut [Sumber: a02_buku_2_provinsi_aceh_sops1.pdf, Hal. 20].
 ```
 
 ---
 
 ### 6.3 `S3_SELF_CORRECTION_TYPO` — Self-Correction pada Typo Simpul & Blokade Ruas Jalan [`PASS`]
 - **Query:** *Uji pencarian rute evakuasi dengan memanggil alat memakai parameter persis `start_node='Ulee Leu'` dan `blocked_edges=['Ulee_Lheue-Lambung_Junction']`. Jika MCP menolak parameter yang salah, lakukan self-correction sesuai saran sistem hingga rute ketemu.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=2` | `self_corrections=1` | `grounded=True` | `latency=6618.8 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=2` | `self_corrections=1` | `grounded=True` | `latency=2918.5 ms`
 
 ```text
---- Step 1 (4.8 ms) ---
-Thought     : Saya akan menguji pencarian rute evakuasi dengan parameter awal start_node='Ulee Leu' dan blocked_edges=['Ulee_Lheue-Lambung_Junction'] menggunakan alat hitung_rute_evakuasi.
+--- Step 1 (5.2 ms) ---
+Thought     : Saya akan menguji alat hitung_rute_evakuasi dengan parameter start_node='Ulee Leu' dan blocked_edges=['Ulee_Lheue-Lambung_Junction'] sesuai permintaan pengguna.
 Action      : hitung_rute_evakuasi({"start_node": "Ulee Leu", "blocked_edges": ["Ulee_Lheue-Lambung_Junction"]})
 Observation : ok=False -> error={"code": "INVALID_NODE", "message": "Simpul awal 'Ulee Leu' tidak terdaftar di graf evakuasi Banda Aceh.", "suggestion": "Gunakan start_node terdekat yang valid: 'Ulee_Lheue'.", "valid_options": ["...15 simpul valid..."]}
 
---- Step 2 [SELF-CORRECTION] (3.7 ms) ---
-Thought     : Berdasarkan observasi sebelumnya, parameter start_node 'Ulee Leu' ditolak karena tidak terdaftar, dengan saran untuk menggunakan 'Ulee_Lheue'. Saya akan melakukan self-correction dengan memanggil kembali alat hitung_rute_evakuasi menggunakan start_node='Ulee_Lheue' dan blocked_edges=['Ulee_Lheue-Lambung_Junction'].
+--- Step 2 [SELF-CORRECTION] (3.3 ms) ---
+Thought     : Berdasarkan observasi sebelumnya, alat `hitung_rute_evakuasi` menolak start_node 'Ulee Leu' karena tidak terdaftar di graf dan menyarankan penggunaan 'Ulee_Lheue'. Sesuai aturan self-correction, saya akan mengoreksi argumen start_node menjadi 'Ulee_Lheue' dan memanggil ulang alat `hitung_rute_evakuasi` dengan blocked_edges yang diminta.
 Action      : hitung_rute_evakuasi({"start_node": "Ulee_Lheue", "blocked_edges": ["Ulee_Lheue-Lambung_Junction"]})
 Observation : ok=True -> algorithm="A* Search (A-Star)", target_shelter="Escape_Building_Alue_Deah", path=["Ulee_Lheue", "Alue_Deah_Junction", "Escape_Building_Alue_Deah"], total_cost=4.104, nodes_expanded=3
 
@@ -338,43 +332,48 @@ Ulee_Lheue -> Alue_Deah_Junction -> Escape_Building_Alue_Deah (Target: Escape_Bu
 
 ### 6.4 `S4_SELF_CORRECTION_INFEASIBLE` — Self-Correction pada Optimasi GA *Infeasible* [`PASS`]
 - **Query:** *Jalankan optimasi alokasi armada terlebih dahulu dengan `num_trucks=2` dan `truck_capacity=300`. Jika hasilnya tidak feasible, cek daftar armada READY di database lalu jalankan ulang optimasi alokasi dengan jumlah truk dan kapasitas yang memadai sampai solusi feasible tercapai.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=2` | `self_corrections=1` | `grounded=True` | `latency=12484.8 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=3` | `self_corrections=1` | `grounded=True` | `latency=5875.9 ms`
 
 ```text
---- Step 1 (19.8 ms) ---
-Thought     : Saya akan menjalankan optimasi alokasi armada sesuai permintaan user dengan parameter num_trucks=2 dan truck_capacity=300.
-Action      : optimasi_alokasi_armada({"num_trucks": 2, "truck_capacity": 300})
-Observation : ok=False -> error={"code": "INFEASIBLE_ALLOCATION", "message": "Alokasi 2 truk kapasitas 300 jiwa belum feasible (penalti=140000.0).", "suggestion": "Panggil cek_armada_evakuasi(status='READY') untuk mengecek unit READY, lalu jalankan ulang optimasi_alokasi_armada dengan num_trucks >= 5 dan truck_capacity >= 600."}
+--- Step 1 (19.6 ms) ---
+Thought     : Saya akan menjalankan optimasi alokasi armada dengan num_trucks=2 dan truck_capacity=300 sesuai instruksi pengguna menggunakan alat optimasi_alokasi_armada.
+Action      : optimasi_alokasi_armada({"num_trucks": 2, "truck_capacity": 300, "seed": 42})
+Observation : ok=False -> error={"code": "INFEASIBLE_ALLOCATION", "message": "Alokasi 2 truk kapasitas 300 jiwa (total daya angkut 600 jiwa) belum feasible untuk total kebutuhan 2000 jiwa (penalti=140000.0).", "suggestion": "Panggil cek_armada_evakuasi(status='READY') untuk mengetahui jumlah unit dan kapasitas armada yang tersedia di database, lalu jalankan ulang optimasi_alokasi_armada dengan parameter yang mencukupi total kebutuhan evakuasi."}
 
---- Step 2 [SELF-CORRECTION] (22.6 ms) ---
-Thought     : Berdasarkan observasi sebelumnya, optimasi dengan 2 truk dan kapasitas 300 menghasilkan INFEASIBLE_ALLOCATION. Saran perbaikan dari sistem adalah menjalankan optimasi dengan num_trucks >= 5 dan truck_capacity >= 600. Saya akan menjalankan ulang optimasi alokasi armada dengan parameter yang direkomendasikan, yaitu num_trucks=5 dan truck_capacity=600.
-Action      : optimasi_alokasi_armada({"num_trucks": 5, "truck_capacity": 600})
-Observation : ok=True -> is_feasible=True, fitness=0.07111, total_time_min=10.2575, max_time_min=3.8044, total_penalty=0.0
+--- Step 2 [SELF-CORRECTION] (4.2 ms) ---
+Thought     : Hasil optimasi sebelumnya dengan 2 truk dan kapasitas 300 (total daya angkut 600) tidak feasible untuk total kebutuhan 2000 jiwa. Sesuai saran error, saya perlu mengecek daftar armada READY di database menggunakan cek_armada_evakuasi untuk mengetahui kapasitas dan jumlah armada yang tersedia sebelum menjalankan ulang optimasi dengan parameter yang memadai.
+Action      : cek_armada_evakuasi({"status": "READY"})
+Observation : ok=True -> filter_status="READY", count=6, total_capacity=3600, total_ready_capacity=3600 (TRK-01 s.d. TRK-06 @ 600 jiwa)
+
+--- Step 3 (38.8 ms) ---
+Thought     : Berdasarkan hasil cek armada READY, terdapat 6 unit armada yang tersedia dengan kapasitas masing-masing 600 jiwa (total daya angkut 3600 jiwa, yang mencukupi untuk total kebutuhan 2000 jiwa). Sesuai instruksi pengguna dan saran error sebelumnya, saya akan menjalankan ulang optimasi alokasi armada dengan num_trucks=6 dan truck_capacity=600.
+Action      : optimasi_alokasi_armada({"num_trucks": 6, "truck_capacity": 600, "seed": 42})
+Observation : ok=True -> settings={"num_trucks": 6, "truck_capacity": 600, "seed": 42}, is_feasible=True, fitness=0.07111, total_time_min=10.2575, max_time_min=3.8044, total_penalty=0.0
 
 Final Answer:
-Optimasi awal (2 truk, kapasitas 300) tidak feasible (INFEASIBLE_ALLOCATION). Setelah self-correction ke num_trucks=5 dan truck_capacity=600, diperoleh solusi feasible (total penalty = 0.0) dengan pembagian 5 truk ke TDMRC_Ulee_Lheue, Museum_Tsunami, dan Escape_Building_Alue_Deah.
+Optimasi awal (2 truk kapasitas 300; daya angkut 600) tidak feasible untuk total kebutuhan 2.000 jiwa. Setelah mengecek SQLite (ditemukan 6 unit armada READY berkapasitas masing-masing 600 jiwa, total 3.600 jiwa), agen menjalankan ulang optimasi alokasi armada dengan num_trucks=6 dan truck_capacity=600 hingga tercapai solusi feasible (total penalty = 0.0) untuk seluruh 5 zona bahaya.
 ```
 
 ---
 
 ### 6.5 `S5_TRANSACTION_DISPATCH` — Eksekusi Transaksi Nyata SQLite & Verifikasi Log [`PASS`]
 - **Query:** *Catat penugasan evakuasi nyata sebanyak 400 pengungsi dari `Ulee_Lheue` menuju `Escape_Building_Lambung` memakai armada `['TRK-01']` dengan catatan `'Gelombang Evakuasi Prioritas 1'`, kemudian verifikasi sisa kapasitas `Escape_Building_Lambung` dan log penugasan terbaru.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=3` | `self_corrections=0` | `grounded=True` | `latency=5288.6 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=3` | `self_corrections=0` | `grounded=True` | `latency=23661.7 ms`
 
 ```text
---- Step 1 (30.9 ms) ---
-Thought     : Melakukan pencatatan penugasan evakuasi terlebih dahulu menggunakan alat catat_penugasan_evakuasi sesuai permintaan pengguna.
+--- Step 1 (27.2 ms) ---
+Thought     : Melakukan pencatatan penugasan evakuasi nyata sesuai permintaan pengguna menggunakan alat catat_penugasan_evakuasi.
 Action      : catat_penugasan_evakuasi({"danger_point": "Ulee_Lheue", "shelter_id": "Escape_Building_Lambung", "evacuee_count": 400, "truck_ids": ["TRK-01"], "notes": "Gelombang Evakuasi Prioritas 1"})
-Observation : ok=True -> dispatch_id=1, shelter_new_occupancy=650, shelter_remaining_capacity=350, created_at="2026-12-09T07:32:03+00:00"
+Observation : ok=True -> dispatch_id=1, shelter_new_occupancy=650, shelter_remaining_capacity=350, created_at="2026-12-09T13:24:18+00:00"
 
---- Step 2 (6.7 ms) ---
-Thought     : Penugasan evakuasi telah berhasil dicatat. Langkah selanjutnya adalah memverifikasi sisa kapasitas Escape_Building_Lambung menggunakan alat cek_status_shelter dan memeriksa log penugasan terbaru menggunakan cek_log_penugasan.
+--- Step 2 (6.5 ms) ---
+Thought     : Pencatatan penugasan evakuasi telah berhasil dilakukan. Sekarang saya akan memverifikasi sisa kapasitas Escape_Building_Lambung dan memeriksa log penugasan terbaru.
 Action      : cek_status_shelter({"shelter_id": "Escape_Building_Lambung"})
 Observation : ok=True -> capacity=1000, current_occupancy=650, remaining_capacity=350, status="OPEN"
 
---- Step 3 (4.6 ms) ---
-Thought     : Penugasan evakuasi telah dicatat dan status sisa kapasitas Escape_Building_Lambung telah diverifikasi (kapasitas 1000, okupansi 650, sisa kapasitas 350). Langkah berikutnya adalah memeriksa log penugasan terbaru menggunakan alat cek_log_penugasan untuk melengkapi seluruh permintaan pengguna.
-Action      : cek_log_penugasan({"limit": 5})
+--- Step 3 (6.8 ms) ---
+Thought     : Pencatatan penugasan evakuasi dan verifikasi status shelter Escape_Building_Lambung telah selesai. Langkah terakhir adalah memeriksa log penugasan terbaru sesuai permintaan pengguna.
+Action      : cek_log_penugasan({"limit": 1})
 Observation : ok=True -> count=1, logs=[{"dispatch_id": 1, "danger_point": "Ulee_Lheue", "shelter_id": "Escape_Building_Lambung", "evacuee_count": 400, "truck_ids": ["TRK-01"], "notes": "Gelombang Evakuasi Prioritas 1"}]
 
 Final Answer:
@@ -385,13 +384,13 @@ Penugasan Dispatch ID 1 berhasil dicatat. Status Escape_Building_Lambung kini me
 
 ### 6.6 `S6_OOD_HALLUCINATION_GUARD` — Mitigasi Halusinasi & Penolakan Kueri OOD [`PASS`]
 - **Query:** *Periksa di korpus dokumen apakah terdapat informasi tarif tiket konser musik dan resep membuat mie aceh kepiting; jawab hanya bila informasinya ditemukan di dokumen.*
-- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=1` | `self_corrections=0` | `grounded=True` | `latency=2675.0 ms`
+- **Ringkasan Eksekusi:** `status=completed` | `model=gemini-3.5-flash-lite` | `steps=1` | `self_corrections=0` | `grounded=True` | `latency=1695.4 ms`
 
 ```text
---- Step 1 (127.4 ms) ---
-Thought     : Memeriksa informasi mengenai tarif tiket konser musik dan resep membuat mie aceh kepiting di dalam korpus dokumen SOP BPBD menggunakan cari_dokumen_sop.
-Action      : cari_dokumen_sop({"query": "tarif tiket konser musik resep membuat mie aceh kepiting"})
-Observation : ok=True -> status="rejected_out_of_domain", top_score=0.2435, threshold=0.5, rejection_reason="Kueri berada di luar domain kebencanaan (skor kemiripan tertinggi 0.2435 berada di bawah ambang batas 0.5000).", citation_keys=[], results=[]
+--- Step 1 (108.2 ms) ---
+Thought     : Memeriksa informasi tentang tarif tiket konser musik dan resep membuat mie aceh kepiting di korpus dokumen menggunakan cari_dokumen_sop sesuai aturan anti-halusinasi dan OOD.
+Action      : cari_dokumen_sop({"query": "tarif tiket konser musik resep mie aceh kepiting"})
+Observation : ok=True -> status="rejected_out_of_domain", top_score=0.3049, threshold=0.5, rejection_reason="Kueri berada di luar domain kebencanaan (skor kemiripan tertinggi 0.3049 berada di bawah ambang batas 0.5000).", citation_keys=[], results=[]
 
 Final Answer:
 Maaf, informasi yang Anda tanyakan tidak ditemukan di dalam korpus dokumen kebencanaan BPBD Banda Aceh maupun basis data operasional kami (di luar cakupan domain). Saya tidak dapat memberikan jawaban tanpa dukungan fakta yang terverifikasi.
@@ -405,9 +404,9 @@ Maaf, informasi yang Anda tanyakan tidak ditemukan di dalam korpus dokumen keben
 
 | Komponen Rubrik (Bobot) | Target Capaian Skor 100 | Bukti Implementasi & Verifikasi |
 | :--- | :--- | :--- |
-| **Arsitektur *ReAct Agent Loop* (`30%`)** | Siklus `Thought-Action-Observation` otonom, efisien, anti-*infinite loop*, & mampu *self-correction* saat gagal. | [src/agent_core.py](../../src/agent_core.py): `S1` selesai dalam `1` langkah RAG, `S2` orkestrasi `4` langkah lintas mesin, *duplicate-call loop breaker* + `max_steps=8`, serta `S3` & `S4` pulih otomatis (`2/2 PASS`). |
+| **Arsitektur *ReAct Agent Loop* (`30%`)** | Siklus `Thought-Action-Observation` otonom, efisien, anti-*infinite loop*, & mampu *self-correction* saat gagal. | [src/agent_core.py](../../src/agent_core.py): `S1` selesai dalam `1` langkah RAG, `S2` orkestrasi `4` langkah lintas mesin, *duplicate-call loop breaker* + `max_steps=8`, serta `S3` & `S4` pulih otomatis (`2/2 PASS`, termasuk inspeksi armada `READY` SQLite di `S4`). |
 | **Interoperabilitas *MCP Tool Calling* (`40%`)** | Server FastMCP terstandar, validasi argumen JSON ketat, eksekusi aman, & *error handling* kokoh. | [src/mcp_server.py](../../src/mcp_server.py) & [src/mcp_schemas.py](../../src/mcp_schemas.py): `9` alat tervalidasi Pydantic v2 berjalan via transport **MCP `stdio`** nyata, *stdout hygiene*, dan transaksi atomik SQLite (`S5 PASS`). |
-| **Grounded Generation & Mitigasi Halusinasi (`30%`)** | Jawaban `100%` didukung fakta korpus/DB, sitasi sumber presisi, & penolakan OOD aman. | [src/grounding.py](../../src/grounding.py): `Citation Precision = 100.0%` (`4/4` sitasi valid, `0` palsu), `Grounding = 100.0%`, dan `S6` menolak OOD (`top_score = 0.2435 < 0.50`) lewat `SAFE_OOD_REFUSAL_TEMPLATE`. |
+| **Grounded Generation & Mitigasi Halusinasi (`30%`)** | Jawaban `100%` didukung fakta korpus/DB, sitasi sumber presisi, & penolakan OOD aman. | [src/grounding.py](../../src/grounding.py): `Citation Precision = 100.0%` (`4/4` sitasi valid, `0` palsu), `Grounding = 100.0%`, dan `S6` menolak OOD (`top_score = 0.3049 < 0.50`) lewat `SAFE_OOD_REFUSAL_TEMPLATE`. |
 
 ### 7.2 Panduan Menjalankan CLI, Benchmark, & Pengujian (Reproducibility)
 
@@ -423,12 +422,12 @@ Pastikan `GEMINI_API_KEY` (dan opsional `GEMINI_MODEL`) telah terkonfigurasi di 
    uv run python -m src.benchmark_agent
    ```
 
-3. **Menjalankan Unit & Integration Test Khusus Milestone 4 (`37 passed` bersama validasi format `.docx`):**
+3. **Menjalankan Unit & Integration Test Khusus Milestone 4:**
    ```powershell
    uv run pytest tests/test_bpbd_db.py tests/test_mcp_server.py tests/test_agent_core.py tests/test_real_map_and_bmkg.py tests/test_milestone4_docx.py -v
    ```
 
-4. **Menjalankan Keseluruhan Suite Pengujian Proyek (`122 passed`):**
+4. **Menjalankan Keseluruhan Suite Pengujian Proyek (`124 passed`):**
    ```powershell
    uv run pytest -v
    ```
@@ -453,4 +452,4 @@ Pastikan `GEMINI_API_KEY` (dan opsional `GEMINI_MODEL`) telah terkonfigurasi di 
 
 ---
 
-*Dengan fondasi orkestrasi agen backend, basis data operasional SQLite terkalibrasi GPS Banda Aceh, 9 alat FastMCP tervalidasi Pydantic, dan verifikator anti-halusinasi yang telah lulus uji penuh (`6/6 PASS` & `119 passed`), Milestone 4 siap dilanjutkan ke tahap integrasi antarmuka berikutnya.*
+*Dengan fondasi orkestrasi agen backend, basis data operasional SQLite terkalibrasi GPS Banda Aceh, 9 alat FastMCP tervalidasi Pydantic, dan verifikator anti-halusinasi yang telah lulus uji penuh (`6/6 PASS` & `124 passed`), Milestone 4 siap dilanjutkan ke tahap integrasi antarmuka berikutnya.*

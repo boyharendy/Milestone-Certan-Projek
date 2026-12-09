@@ -60,12 +60,36 @@ def _eval_s3_self_corr_typo(res: AgentResponse, db: BPBDDatabase) -> tuple[bool,
 
 
 def _eval_s4_self_corr_infeasible(res: AgentResponse, db: BPBDDatabase) -> tuple[bool, str]:
-    ga_ok = any(s.action == "optimasi_alokasi_armada" and s.ok for s in res.steps)
-    had_infeasible = any(
-        s.action == "optimasi_alokasi_armada" and not s.ok for s in res.steps
+    fail_idx = next(
+        (i for i, s in enumerate(res.steps) if s.action == "optimasi_alokasi_armada" and not s.ok),
+        None,
     )
-    ok = res.status == "completed" and res.self_correction_count >= 1 and had_infeasible and ga_ok
-    return ok, f"had_infeasible={had_infeasible}, ga_ok={ga_ok}, self_corrections={res.self_correction_count}"
+    ok_idx = next(
+        (i for i, s in enumerate(res.steps) if s.action == "optimasi_alokasi_armada" and s.ok),
+        None,
+    )
+    had_infeasible = fail_idx is not None
+    ga_ok = ok_idx is not None
+    fleet_checked = (
+        fail_idx is not None
+        and ok_idx is not None
+        and any(
+            fail_idx < i < ok_idx
+            for i, s in enumerate(res.steps)
+            if s.action == "cek_armada_evakuasi" and s.ok
+        )
+    )
+    ok = (
+        res.status == "completed"
+        and res.self_correction_count >= 1
+        and had_infeasible
+        and fleet_checked
+        and ga_ok
+    )
+    return (
+        ok,
+        f"had_infeasible={had_infeasible}, fleet_checked={fleet_checked}, ga_ok={ga_ok}, self_corrections={res.self_correction_count}",
+    )
 
 
 def _eval_s5_transaction(res: AgentResponse, db: BPBDDatabase) -> tuple[bool, str]:

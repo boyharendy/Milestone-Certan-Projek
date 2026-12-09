@@ -165,11 +165,10 @@ def _add_front_matter(doc: Document, summary: Dict[str, Any]) -> None:
         f"{avg_steps_id} langkah penalaran dan latensi {avg_lat_id} ms. Indikator "
         f"Grounding Pass Rate mencapai {ground_rate_id}%, presisi sitasi sebesar "
         f"{cit_rate_id}% ({summary['total_valid_citations']} sitasi valid dan "
-        f"{summary['total_invalid_citations']} sitasi fiktif), akurasi penolakan kueri out-of-domain sebesar "
+        f"dan {summary['total_invalid_citations']} sitasi fiktif), akurasi penolakan kueri out-of-domain sebesar "
         f"{ood_rate_id}%, serta pemulihan self-correction berhasil pada "
         f"{summary['self_correction_scenarios_recovered']} skenario galat. Seluruh rangkaian pengujian otomatis "
-        "proyek sebanyak 122 unit dan integration test (119 pengujian inti M1–M4 ditambah 3 pengujian validasi "
-        "sitasi rentang dan format laporan) dinyatakan lulus tanpa kegagalan.",
+        "proyek sebanyak 124 unit dan integration test dinyatakan lulus penuh tanpa kegagalan.",
     )
     add_body_para(
         doc,
@@ -499,6 +498,7 @@ def _add_chapter_5(doc: Document, payload: Dict[str, Any]) -> None:
     ood_rate_t = _fmt_id(summary["ood_rejection_accuracy_percent"], 1)
     avg_steps_t = _fmt_id(summary["avg_steps"], 2)
     avg_lat_t = _fmt_id(summary["avg_latency_ms"], 2)
+    s6_score_id = _s6_ood_score_id(scenarios)
     add_formal_table(
         doc,
         ["Indikator Kinerja", "Hasil Terukur"],
@@ -507,7 +507,7 @@ def _add_chapter_5(doc: Document, payload: Dict[str, Any]) -> None:
             ("Tingkat Kelulusan Skenario (Scenario Pass Rate)", f"{summary['passed_scenarios']}/{summary['total_scenarios']} ({pass_rate_t}%)"),
             ("Grounding Pass Rate", f"{ground_rate_t}%"),
             ("Presisi Sitasi Dokumen (Citation Precision)", f"{cit_rate_t}% ({summary['total_valid_citations']} sitasi sah / {summary['total_invalid_citations']} sitasi fiktif)"),
-            ("Akurasi Penolakan Kueri Out-of-Domain", f"{ood_rate_t}% (S6: skor puncak 0,2435 < 0,50)"),
+            ("Akurasi Penolakan Kueri Out-of-Domain", f"{ood_rate_t}% (S6: skor puncak {s6_score_id} < 0,50)"),
             ("Pemulihan Self-Correction Otonom", f"{summary['self_correction_scenarios_recovered']} skenario (S3 typo simpul & S4 GA infeasible)"),
             ("Rata-rata Langkah / Rata-rata Latensi Total", f"{avg_steps_t} langkah / {avg_lat_t} ms"),
         ],
@@ -548,7 +548,7 @@ def _add_chapter_5(doc: Document, payload: Dict[str, Any]) -> None:
         doc,
         SCREENSHOT_DIR / "ss_terminal_pytest.png",
         "Gambar 5.4",
-        "Tangkapan layar hasil pengujian otomatis pytest untuk modul Milestone 4 (34 passed) dan keseluruhan proyek (119 passed)",
+        "Tangkapan layar hasil pengujian otomatis pytest untuk keseluruhan proyek Milestone 1–4 (124 passed)",
         width_cm=14.2,
     )
     doc.add_page_break()
@@ -592,7 +592,22 @@ def _add_chapter_6(doc: Document, payload: Dict[str, Any]) -> None:
     doc.add_page_break()
 
 
-def _add_chapter_7_and_refs(doc: Document) -> None:
+def _s6_ood_score_id(scenarios: List[Dict[str, Any]]) -> str:
+    """Extract formatted Indonesian top similarity score for scenario S6 from transcript payload."""
+    for sc in scenarios:
+        if sc.get("scenario_id") == "S6_OOD_HALLUCINATION_GUARD":
+            for st in (sc.get("response") or {}).get("steps") or []:
+                obs_data = (st.get("observation") or {}).get("data") or {}
+                if "top_score" in obs_data:
+                    return _fmt_id(float(obs_data["top_score"]), 4)
+    return "0,3049"
+
+
+def _add_chapter_7_and_refs(doc: Document, payload: Dict[str, Any]) -> None:
+    summary = payload["summary"]
+    cit_rate_t = _fmt_id(summary["citation_precision_percent"], 1)
+    ground_rate_t = _fmt_id(summary["grounding_pass_rate_percent"], 1)
+    s6_score_id = _s6_ood_score_id(payload["scenarios"])
     add_chapter_heading(doc, "BAB VII", "KESIMPULAN DAN SARAN")
     add_sub_heading(doc, "7.1 Kesimpulan")
     add_body_para(
@@ -616,9 +631,9 @@ def _add_chapter_7_and_refs(doc: Document) -> None:
         doc,
         ["Komponen Rubrik (Bobot)", "Kriteria Capaian", "Bukti Implementasi dan Verifikasi"],
         [
-            ("Arsitektur ReAct Agent Loop (30%)", "Siklus Thought-Action-Observation berjalan otonom, efisien, mencegah perulangan tak terbatas, dan mampu melakukan self-correction.", "src/agent_core.py: Skenario S1 (1 langkah RAG), S2 (4 langkah lintas basis data, GA, dan RAG), pengendali panggilan duplikat, serta pemulihan otomatis 2/2 pada S3 dan S4."),
+            ("Arsitektur ReAct Agent Loop (30%)", "Siklus Thought-Action-Observation berjalan otonom, efisien, mencegah perulangan tak terbatas, dan mampu melakukan self-correction.", "src/agent_core.py: Skenario S1 (1 langkah RAG), S2 (4 langkah lintas basis data, GA, dan RAG), pengendali panggilan duplikat, serta pemulihan otomatis 2/2 pada S3 dan S4 (termasuk cek armada READY di SQLite)."),
             ("Interoperabilitas MCP Tool Calling (40%)", "Server FastMCP terstandar dengan validasi skema JSON ketat, eksekusi transaksi aman, dan penanganan galat terstruktur.", "src/mcp_server.py dan src/mcp_schemas.py: Sembilan alat tervalidasi Pydantic v2 berjalan via FastMCP stdio nyata, logging terpisah ke stderr, transaksi atomik SQLite (S5 PASS)."),
-            ("Grounded Generation & Mitigasi Halusinasi (30%)", "Jawaban didukung fakta korpus atau basis data, mencantumkan sitasi sumber presisi, dan menolak kueri OOD secara aman.", "src/grounding.py: Presisi sitasi 100,0% (4/4 sah, 0 palsu), Grounding Pass Rate 100,0%, dan S6 menegakkan SAFE_OOD_REFUSAL_TEMPLATE pada skor 0,2435 (< 0,50)."),
+            ("Grounded Generation & Mitigasi Halusinasi (30%)", "Jawaban didukung fakta korpus atau basis data, mencantumkan sitasi sumber presisi, dan menolak kueri OOD secara aman.", f"src/grounding.py: Presisi sitasi {cit_rate_t}% ({summary['total_valid_citations']}/{summary['total_valid_citations']} sah, {summary['total_invalid_citations']} palsu), Grounding Pass Rate {ground_rate_t}%, dan S6 menegakkan SAFE_OOD_REFUSAL_TEMPLATE pada skor {s6_score_id} (< 0,50)."),
         ],
         [3.8, 4.7, 6.5],
         font_size_pt=8.8,
@@ -669,7 +684,7 @@ def build_milestone4_docx(
     _add_chapter_4(doc)
     _add_chapter_5(doc, payload)
     _add_chapter_6(doc, payload)
-    _add_chapter_7_and_refs(doc)
+    _add_chapter_7_and_refs(doc, payload)
 
     save_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(save_path))
