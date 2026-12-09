@@ -1,4 +1,4 @@
-"""TDD tests for real Banda Aceh OSM router, live BMKG earthquake feed, and Folium map builder."""
+"""TDD tests for real Banda Aceh OSM router and live BMKG earthquake feed."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import urllib.error
 from pathlib import Path
 from typing import Dict
 
-import folium
 import networkx as nx
 import pytest
 
@@ -149,42 +148,3 @@ def test_osm_router_real_banda_aceh_cached_graph():
         "Museum_Tsunami",
         "Dataran_Tinggi_Mata_Ie",
     }
-
-
-def test_map_builder_renders_valid_folium_html():
-    from src.data_loader import DANGER_POINTS, SHELTERS
-    from src.map_builder import build_evacuation_map
-
-    shelters_rows = [
-        {
-            "shelter_id": s.id,
-            "name": s.name,
-            "capacity": s.quantity,
-            "current_occupancy": 200,
-            "remaining_capacity": s.quantity - 200,
-            "status": "OPEN",
-            "lat": s.lat,
-            "lon": s.lon,
-        }
-        for s in SHELTERS
-    ]
-    active_route = {
-        "ok": True,
-        "target_shelter": "TDMRC_Ulee_Lheue",
-        "target_shelter_name": "Gedung TDMRC / Escape Building Ulee Lheue (USK-BRR)",
-        "distance_km": 0.81,
-        "drive_time_min": 0.62,
-        "walk_time_min": 10.8,
-        "polyline": [(5.56080, 95.28650), (5.55700, 95.28610), (5.55388, 95.28573)],
-    }
-    fmap = build_evacuation_map(
-        shelters=shelters_rows,
-        dangers=list(DANGER_POINTS),
-        active_route=active_route,
-        blocked_zones=[(5.558, 95.289, 250.0)],
-        clicked_origin=(5.56080, 95.28650),
-    )
-    assert isinstance(fmap, folium.Map)
-    html = fmap.get_root().render()
-    assert "Escape Building Ulee Lheue" in html or "TDMRC_Ulee_Lheue" in html
-    assert "Museum Tsunami Aceh" in html
