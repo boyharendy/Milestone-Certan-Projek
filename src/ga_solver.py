@@ -2,7 +2,7 @@ import random
 import numpy as np
 import logging
 from dataclasses import dataclass
-from typing import List, Tuple, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import json
 import math
 from pathlib import Path
@@ -26,15 +26,23 @@ class GASettings:
     elitism_count: int = 2
 
 class TsunamiVRPGeneticAlgorithm:
-    def __init__(self, distance_matrix_path: str, settings: GASettings):
+    def __init__(
+        self,
+        distance_matrix_path: Optional[str],
+        settings: GASettings,
+        matrix_data: Optional[Dict[str, Any]] = None,
+    ):
         self.settings = settings
-        
-        # Load Data from JSON
-        path = Path(distance_matrix_path)
-        if not path.exists():
-            raise FileNotFoundError(f"Distance matrix file not found: {path}")
-            
-        data = json.loads(path.read_text(encoding="utf-8"))
+
+        if matrix_data is not None:
+            data = matrix_data
+        else:
+            if not distance_matrix_path:
+                raise FileNotFoundError("Distance matrix file path is required.")
+            path = Path(distance_matrix_path)
+            if not path.exists():
+                raise FileNotFoundError(f"Distance matrix file not found: {path}")
+            data = json.loads(path.read_text(encoding="utf-8"))
         self.danger_ids = data["danger_ids"]
         self.shelter_ids = data["shelter_ids"]
         

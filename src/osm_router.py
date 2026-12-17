@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -10,6 +11,7 @@ import networkx as nx
 import osmnx as ox
 
 from src.data_loader import (
+    DANGER_POINTS,
     GRAPH_CACHE,
     MATRIX_CACHE,
     SHELTERS,
@@ -20,13 +22,16 @@ from src.data_loader import (
 from src.ga_solver import GASettings, TsunamiVRPGeneticAlgorithm
 
 _GRAPH_SINGLETON: Optional[nx.MultiDiGraph] = None
+_GRAPH_LOCK = threading.Lock()
 
 
 def get_cached_banda_aceh_graph(graph_path: Path = GRAPH_CACHE) -> nx.MultiDiGraph:
-    """Load the cached Banda Aceh OSM MultiDiGraph once per process."""
+    """Load the cached Banda Aceh OSM MultiDiGraph once per process (thread-safe with warmup)."""
     global _GRAPH_SINGLETON
     if _GRAPH_SINGLETON is None:
-        _GRAPH_SINGLETON = ox.load_graphml(graph_path)
+        with _GRAPH_LOCK:
+            if _GRAPH_SINGLETON is None:
+                _GRAPH_SINGLETON = ox.load_graphml(graph_path)
     return _GRAPH_SINGLETON
 
 
@@ -222,12 +227,112 @@ def route_from_coordinates(
     }
 
 
+def build_live_matrix_data(
+    db: Any,
+    matrix_path: Path = MATRIX_CACHE,
+    *,
+    graph: Optional[nx.MultiDiGraph] = None,
+    congestion_factor: float = 1.0,
+) -> Dict[str, Any]:
+    """Build live GA matrix reflecting SQLite shelter capacities, evacuee counts, and blocked roads."""
+    import json
+
+    base = json.loads(Path(matrix_path).read_text(encoding="utf-8"))
+    shelters_db = {s["shelter_id"]: s for s in db.list_shelters()}
+    demands_db = {d["danger_point"]: d for d in db.list_hazard_demands()}
+    blocked_rows = db.list_blocked_zones(active_only=True)
+
+    danger_ids = list(base["danger_ids"])
+    shelter_ids = list(base["shelter_ids"])
+    live_demands = [
+        int(demands_db[did]["evacuee_estimate"]) if did in demands_db else int(base["demands"][idx])
+        for idx, did in enumerate(danger_ids)
+    ]
+    live_capacities = [
+        (
+            max(0, int(shelters_db[sid]["remaining_capacity"]))
+            if shelters_db[sid]["status"] == "OPEN"
+            else 0
+        )
+        if sid in shelters_db
+        else int(base["capacities"][idx])
+        for idx, sid in enumerate(shelter_ids)
+    ]
+
+    if not blocked_rows and float(congestion_factor) <= 1.0 + 1e-6:
+        return {
+            **base,
+            "danger_ids": danger_ids,
+            "shelter_ids": shelter_ids,
+            "demands": live_demands,
+            "capacities": live_capacities,
+            "active_blocked_zones": 0,
+        }
+
+    zones = [(float(b["lat"]), float(b["lon"]), float(b["radius_m"])) for b in blocked_rows]
+    base_graph = graph if graph is not None else get_cached_banda_aceh_graph()
+    work_graph = _copy_with_blocked_zones(base_graph, zones)
+    danger_map = {loc.id: loc for loc in (*DANGER_POINTS,)}
+    shelter_map = {loc.id: loc for loc in (*SHELTERS,)}
+
+    d_coords = [
+        (float(demands_db[did]["lat"]), float(demands_db[did]["lon"]))
+        if did in demands_db
+        else (danger_map[did].lat, danger_map[did].lon)
+        for did in danger_ids
+    ]
+    s_coords = [
+        (float(shelters_db[sid]["lat"]), float(shelters_db[sid]["lon"]))
+        if sid in shelters_db
+        else (shelter_map[sid].lat, shelter_map[sid].lon)
+        for sid in shelter_ids
+    ]
+    all_lons = [c[1] for c in d_coords] + [c[1] for c in s_coords]
+    all_lats = [c[0] for c in d_coords] + [c[0] for c in s_coords]
+    snapped = ox.nearest_nodes(work_graph, X=all_lons, Y=all_lats)
+    d_nodes = [int(n) for n in snapped[: len(danger_ids)]]
+    s_nodes = [int(n) for n in snapped[len(danger_ids) :]]
+
+    time_matrix: List[List[Optional[float]]] = []
+    dist_matrix: List[List[Optional[float]]] = []
+    scale = max(1.0, float(congestion_factor))
+
+    for dn in d_nodes:
+        time_dists = nx.single_source_dijkstra_path_length(work_graph, dn, weight="travel_time")
+        len_dists = nx.single_source_dijkstra_path_length(work_graph, dn, weight="length")
+        t_row: List[Optional[float]] = []
+        d_row: List[Optional[float]] = []
+        for sn in s_nodes:
+            if sn in time_dists:
+                t_row.append(round((float(time_dists[sn]) * scale) / 60.0, 2))
+                d_row.append(round(float(len_dists.get(sn, 0.0)), 1))
+            else:
+                t_row.append(None)
+                d_row.append(None)
+        time_matrix.append(t_row)
+        dist_matrix.append(d_row)
+
+    return {
+        "source": "osm_live",
+        "danger_ids": danger_ids,
+        "shelter_ids": shelter_ids,
+        "time_min": time_matrix,
+        "distance_m": dist_matrix,
+        "demands": live_demands,
+        "capacities": live_capacities,
+        "active_blocked_zones": len(blocked_rows),
+    }
+
+
 def compute_ga_routes_for_map(
     num_trucks: int = 5,
     truck_capacity: int = 600,
     seed: int = 42,
     graph: Optional[nx.MultiDiGraph] = None,
     matrix_path: Path = MATRIX_CACHE,
+    *,
+    matrix_data: Optional[Dict[str, Any]] = None,
+    blocked_zones: Optional[Sequence[Tuple[float, float, float]]] = None,
 ) -> Dict[str, Any]:
     """Run GA allocation and resolve real curved OSM road polylines for each assigned truck."""
     import random
@@ -237,11 +342,12 @@ def compute_ga_routes_for_map(
     random.seed(seed)
     np.random.seed(seed)
     settings = GASettings(num_trucks=num_trucks, truck_capacity=truck_capacity, pop_size=50, generations=50)
-    solver = TsunamiVRPGeneticAlgorithm(str(matrix_path), settings)
+    solver = TsunamiVRPGeneticAlgorithm(str(matrix_path), settings, matrix_data=matrix_data)
     evo = solver.evolve()
     summary = solver.summarize_plan(evo["best_chromosome"])
 
-    work_graph = graph if graph is not None else get_cached_banda_aceh_graph()
+    base_graph = graph if graph is not None else get_cached_banda_aceh_graph()
+    work_graph = _copy_with_blocked_zones(base_graph, blocked_zones) if blocked_zones else base_graph
     loc_map = {loc.id: loc for loc in (*DANGER_POINTS, *SHELTERS)}
 
     truck_routes: List[Dict[str, Any]] = []
@@ -268,4 +374,4 @@ def compute_ga_routes_for_map(
             )
         truck_routes.append({"truck_id": truck_id, **details, "legs": legs})
 
-    return {**summary, "truck_routes": truck_routes}
+    return {**summary, "history": evo["history"], "truck_routes": truck_routes}

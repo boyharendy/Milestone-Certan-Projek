@@ -23,6 +23,7 @@ class _CariDokumenInput(BaseModel):
     query: str = Field(..., min_length=2, max_length=500)
     doc_type: Optional[str] = Field(default=None)
     top_k: int = Field(default=4, ge=1, le=8)
+    threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
     @field_validator("query")
     @classmethod

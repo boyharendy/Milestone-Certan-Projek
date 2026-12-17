@@ -8,6 +8,7 @@ import logging
 import os
 import random
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -48,11 +49,12 @@ from src.mcp_schemas import (
     _HitungRuteOsmInput,
     _OptimasiArmadaInput,
 )
-from src.osm_router import route_from_coordinates
+from src.osm_router import build_live_matrix_data, route_from_coordinates
 from src.search import a_star_search
 
 mcp = FastMCP("bpbd-banda-aceh-mcp")
 _RETRIEVER_INSTANCE: Any = None
+_RETRIEVER_LOCK = threading.Lock()
 
 
 def _resolve_db(db_path: Optional[Path | str] = None) -> BPBDDatabase:
@@ -63,11 +65,14 @@ def _resolve_db(db_path: Optional[Path | str] = None) -> BPBDDatabase:
 
 
 def _get_retriever() -> Any:
+    """Return the process-wide retriever; the lock stops warmup and a first query loading it twice."""
     global _RETRIEVER_INSTANCE
     if _RETRIEVER_INSTANCE is None:
-        from src.knowledge_base.retriever import SemanticRetriever
+        with _RETRIEVER_LOCK:
+            if _RETRIEVER_INSTANCE is None:
+                from src.knowledge_base.retriever import SemanticRetriever
 
-        _RETRIEVER_INSTANCE = SemanticRetriever()
+                _RETRIEVER_INSTANCE = SemanticRetriever()
     return _RETRIEVER_INSTANCE
 
 
@@ -117,15 +122,23 @@ def handle_cari_dokumen_sop(
     query: str,
     doc_type: Optional[str] = None,
     top_k: int = 4,
+    threshold: Optional[float] = None,
     retriever: Any = None,
 ) -> str:
     try:
-        args = _CariDokumenInput(query=query, doc_type=doc_type, top_k=top_k)
+        args = _CariDokumenInput(query=query, doc_type=doc_type, top_k=top_k, threshold=threshold)
     except ValidationError as exc:
         return _validation_error_response(exc, valid_options=VALID_DOC_TYPES)
 
     active_retriever = retriever or _get_retriever()
-    result = active_retriever.retrieve(query=args.query, top_k=args.top_k, doc_type=args.doc_type)
+    prev_threshold = getattr(active_retriever, "threshold", None)
+    if args.threshold is not None and hasattr(active_retriever, "threshold"):
+        active_retriever.threshold = float(args.threshold)
+    try:
+        result = active_retriever.retrieve(query=args.query, top_k=args.top_k, doc_type=args.doc_type)
+    finally:
+        if args.threshold is not None and prev_threshold is not None:
+            active_retriever.threshold = prev_threshold
 
     chunks = [
         {
@@ -286,11 +299,56 @@ def handle_hitung_rute_evakuasi(
     )
 
 
+def _finite_minutes(value: Any) -> Optional[float]:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if np.isfinite(num) else None
+
+
+def _split_unreachable_zones(matrix_data: Dict[str, Any]) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Separate danger zones cut off by blockades (no finite route to any open shelter) from the GA input."""
+    danger_ids = list(matrix_data["danger_ids"])
+    capacities = list(matrix_data["capacities"])
+    keep_idx: List[int] = []
+    unreachable: List[Dict[str, Any]] = []
+    for i, did in enumerate(danger_ids):
+        row = matrix_data["time_min"][i]
+        reachable = any(_finite_minutes(t) is not None and int(capacities[j]) > 0 for j, t in enumerate(row))
+        if reachable:
+            keep_idx.append(i)
+        else:
+            unreachable.append({"danger_point": did, "evacuee_estimate": int(matrix_data["demands"][i])})
+    if not unreachable:
+        return matrix_data, []
+    filtered = {
+        **matrix_data,
+        "danger_ids": [danger_ids[i] for i in keep_idx],
+        "time_min": [matrix_data["time_min"][i] for i in keep_idx],
+        "distance_m": [matrix_data["distance_m"][i] for i in keep_idx],
+        "demands": [matrix_data["demands"][i] for i in keep_idx],
+    }
+    return filtered, unreachable
+
+
+def _json_safe(value: Any) -> Any:
+    """Replace non-finite floats (inf/NaN) with None so observations stay strict-JSON friendly."""
+    if isinstance(value, float):
+        return value if np.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def handle_optimasi_alokasi_armada(
     num_trucks: int = 5,
     truck_capacity: int = 600,
     seed: int = 42,
     matrix_path: Optional[Path | str] = None,
+    db_path: Optional[Path | str] = None,
 ) -> str:
     try:
         args = _OptimasiArmadaInput(num_trucks=num_trucks, truck_capacity=truck_capacity, seed=seed)
@@ -298,6 +356,35 @@ def handle_optimasi_alokasi_armada(
         return _validation_error_response(exc)
 
     resolved_matrix = Path(matrix_path) if matrix_path is not None else ROOT / "data" / "distance_matrix.json"
+    live_matrix_data = None
+    active_blockades = 0
+    if matrix_path is None:
+        try:
+            db = _resolve_db(db_path)
+            live_matrix_data = build_live_matrix_data(db, resolved_matrix)
+            active_blockades = int(live_matrix_data.get("active_blocked_zones", 0))
+        except Exception:
+            live_matrix_data = None
+    if live_matrix_data is None:
+        try:
+            live_matrix_data = json.loads(resolved_matrix.read_text(encoding="utf-8"))
+        except Exception:
+            live_matrix_data = None
+
+    unreachable: List[Dict[str, Any]] = []
+    if live_matrix_data is not None:
+        live_matrix_data, unreachable = _split_unreachable_zones(live_matrix_data)
+        if not live_matrix_data["danger_ids"]:
+            return _err(
+                code="ALL_ZONES_UNREACHABLE",
+                message="Seluruh titik bahaya terisolasi blokade jalan sehingga tidak ada rute darat ke shelter terbuka.",
+                suggestion=(
+                    "Laporkan ke operator: buka kembali blokade melalui menu Operasional & Log atau gunakan "
+                    "evakuasi non-darat. Jangan mengulang optimasi dengan parameter armada lain."
+                ),
+                details={"unreachable_zones": unreachable, "active_db_blockades": active_blockades},
+            )
+
     random.seed(args.seed)
     np.random.seed(args.seed)
     settings = GASettings(
@@ -306,45 +393,66 @@ def handle_optimasi_alokasi_armada(
         pop_size=50,
         generations=50,
     )
-    solver = TsunamiVRPGeneticAlgorithm(str(resolved_matrix), settings)
+    solver = TsunamiVRPGeneticAlgorithm(str(resolved_matrix), settings, matrix_data=live_matrix_data)
     evo = solver.evolve()
     summary = solver.summarize_plan(evo["best_chromosome"])
     total_demand = int(sum(solver.demands))
     total_provided_capacity = int(args.num_trucks * args.truck_capacity)
+    unreachable_note = (
+        "Titik bahaya terisolasi blokade (dikecualikan dari optimasi, perlu tindakan manual operator): "
+        + ", ".join(f"{z['danger_point']} ({z['evacuee_estimate']} jiwa)" for z in unreachable)
+        if unreachable
+        else ""
+    )
 
     if not summary["is_feasible"]:
-        enriched_details = {
-            **summary,
-            "total_demand": total_demand,
-            "total_provided_capacity": total_provided_capacity,
-            "num_danger_zones": int(solver.num_dangers),
-            "zone_demands": dict(zip(solver.danger_ids, solver.demands)),
-        }
+        capacity_short = total_provided_capacity < total_demand
+        enriched_details = _json_safe(
+            {
+                **summary,
+                "total_demand": total_demand,
+                "total_provided_capacity": total_provided_capacity,
+                "num_danger_zones": int(solver.num_dangers),
+                "zone_demands": dict(zip(solver.danger_ids, solver.demands)),
+                "active_db_blockades": active_blockades,
+                "unreachable_zones": unreachable,
+            }
+        )
+        suggestion = (
+            "Panggil cek_armada_evakuasi(status='READY') untuk mengetahui jumlah unit dan "
+            "kapasitas armada yang tersedia di database, lalu jalankan ulang optimasi_alokasi_armada "
+            "dengan parameter yang mencukupi total kebutuhan evakuasi."
+            if capacity_short
+            else (
+                "Daya angkut sudah mencukupi; kendala berasal dari kapasitas shelter atau rute. Sampaikan "
+                "hasil parsial ini kepada operator tanpa mengulang optimasi berkali-kali."
+            )
+        )
         return _err(
             code="INFEASIBLE_ALLOCATION",
             message=(
                 f"Alokasi {args.num_trucks} truk kapasitas {args.truck_capacity} jiwa "
                 f"(total daya angkut {total_provided_capacity} jiwa) belum feasible untuk "
                 f"total kebutuhan {total_demand} jiwa (penalti={summary['total_penalty']:.1f})."
+                + (f" {unreachable_note}." if unreachable_note else "")
             ),
-            suggestion=(
-                "Panggil cek_armada_evakuasi(status='READY') untuk mengetahui jumlah unit dan "
-                "kapasitas armada yang tersedia di database, lalu jalankan ulang optimasi_alokasi_armada "
-                "dengan parameter yang mencukupi total kebutuhan evakuasi."
-            ),
+            suggestion=suggestion,
             details=enriched_details,
         )
 
-    return _ok(
-        {
-            "settings": {
-                "num_trucks": args.num_trucks,
-                "truck_capacity": args.truck_capacity,
-                "seed": args.seed,
-            },
-            **summary,
-        }
-    )
+    payload: Dict[str, Any] = {
+        "settings": {
+            "num_trucks": args.num_trucks,
+            "truck_capacity": args.truck_capacity,
+            "seed": args.seed,
+            "active_db_blockades": active_blockades,
+        },
+        **_json_safe(summary),
+    }
+    if unreachable:
+        payload["unreachable_zones"] = unreachable
+        payload["warning"] = unreachable_note
+    return _ok(payload)
 
 
 def handle_catat_penugasan_evakuasi(
@@ -419,6 +527,7 @@ def handle_hitung_rute_osm_riil(
     blocked_radius_m: float = 250.0,
     congestion_factor: float = 1.0,
     graph: Any = None,
+    db_path: Optional[Path | str] = None,
 ) -> str:
     try:
         args = _HitungRuteOsmInput(
@@ -433,17 +542,25 @@ def handle_hitung_rute_osm_riil(
     except ValidationError as exc:
         return _validation_error_response(exc)
 
-    blocked_zones = (
-        [(args.blocked_lat, args.blocked_lon, args.blocked_radius_m)]
-        if args.blocked_lat is not None and args.blocked_lon is not None
-        else None
-    )
+    db_blocks: List[Dict[str, Any]] = []
+    try:
+        db = _resolve_db(db_path)
+        db_blocks = db.list_blocked_zones(active_only=True)
+    except Exception:
+        db_blocks = []
+
+    blocked_zones: List[tuple[float, float, float]] = [
+        (float(b["lat"]), float(b["lon"]), float(b["radius_m"])) for b in db_blocks
+    ]
+    if args.blocked_lat is not None and args.blocked_lon is not None:
+        blocked_zones.append((float(args.blocked_lat), float(args.blocked_lon), float(args.blocked_radius_m)))
+
     target = args.target_shelter_id.strip() if args.target_shelter_id and args.target_shelter_id.strip() else None
     result = route_from_coordinates(
         origin_lat=args.origin_lat,
         origin_lon=args.origin_lon,
         target_shelter_id=target,
-        blocked_zones=blocked_zones,
+        blocked_zones=blocked_zones or None,
         congestion_factor=args.congestion_factor,
         graph=graph,
     )
@@ -455,13 +572,19 @@ def handle_hitung_rute_osm_riil(
             valid_options=result.get("valid_options"),
         )
     compact = {k: v for k, v in result.items() if k not in {"ok", "polyline"}}
+    compact["active_db_blockades"] = len(db_blocks)
     return _ok(compact)
 
 
 @mcp.tool()
-def cari_dokumen_sop(query: str, doc_type: Optional[str] = None, top_k: int = 4) -> str:
+def cari_dokumen_sop(
+    query: str,
+    doc_type: Optional[str] = None,
+    top_k: int = 4,
+    threshold: Optional[float] = None,
+) -> str:
     """Cari SOP kebencanaan, regulasi BPBD, Qanun, atau pedoman teknis TES di ChromaDB (Hybrid Search)."""
-    return handle_cari_dokumen_sop(query=query, doc_type=doc_type, top_k=top_k)
+    return handle_cari_dokumen_sop(query=query, doc_type=doc_type, top_k=top_k, threshold=threshold)
 
 
 @mcp.tool()
@@ -540,6 +663,21 @@ def hitung_rute_osm_riil(
     )
 
 
+def _warmup_mcp_runtime() -> None:
+    """Preload heavy ML retriever & OSM graph in background thread after stdio startup."""
+    try:
+        _get_retriever()
+    except Exception:
+        pass
+    try:
+        from src.osm_router import get_cached_banda_aceh_graph
+
+        get_cached_banda_aceh_graph()
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     _resolve_db()
+    threading.Thread(target=_warmup_mcp_runtime, daemon=True).start()
     mcp.run(transport="stdio", show_banner=False)

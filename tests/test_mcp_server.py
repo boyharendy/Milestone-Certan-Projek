@@ -130,18 +130,19 @@ def test_hitung_rute_evakuasi_normal_reroute_and_errors():
     assert edge_err["error"]["code"] == "INVALID_EDGE_FORMAT"
 
 
-def test_optimasi_alokasi_armada_feasible_infeasible_and_validation():
+def test_optimasi_alokasi_armada_feasible_infeasible_and_validation(tmp_path: Path):
     from src.mcp_server import handle_optimasi_alokasi_armada
 
+    db_path = tmp_path / "ga_bpbd.db"
     feasible = json.loads(
-        handle_optimasi_alokasi_armada(num_trucks=5, truck_capacity=600, seed=42)
+        handle_optimasi_alokasi_armada(num_trucks=5, truck_capacity=600, seed=42, db_path=db_path)
     )
     assert feasible["ok"] is True
     assert feasible["data"]["is_feasible"] is True
     assert feasible["data"]["total_penalty"] == 0.0
 
     infeasible = json.loads(
-        handle_optimasi_alokasi_armada(num_trucks=2, truck_capacity=300, seed=42)
+        handle_optimasi_alokasi_armada(num_trucks=2, truck_capacity=300, seed=42, db_path=db_path)
     )
     assert infeasible["ok"] is False
     assert infeasible["error"]["code"] == "INFEASIBLE_ALLOCATION"
@@ -153,7 +154,7 @@ def test_optimasi_alokasi_armada_feasible_infeasible_and_validation():
     assert infeasible["error"]["details"]["total_provided_capacity"] == 600
     assert infeasible["error"]["details"]["num_danger_zones"] == 5
 
-    neg_err = json.loads(handle_optimasi_alokasi_armada(num_trucks=-1, truck_capacity=600))
+    neg_err = json.loads(handle_optimasi_alokasi_armada(num_trucks=-1, truck_capacity=600, db_path=db_path))
     assert neg_err["ok"] is False
     assert neg_err["error"]["code"] == "VALIDATION_ERROR"
 
@@ -267,11 +268,12 @@ def test_cek_gempa_bmkg_live_online_and_offline_envelope():
     assert off_payload["error"]["code"] == "BMKG_OFFLINE"
 
 
-def test_hitung_rute_osm_riil_valid_and_validation_bounds():
+def test_hitung_rute_osm_riil_valid_and_validation_bounds(tmp_path: Path):
     from src.mcp_server import handle_hitung_rute_osm_riil
 
+    db_path = tmp_path / "osm_bpbd.db"
     ok_res = json.loads(
-        handle_hitung_rute_osm_riil(origin_lat=5.56080, origin_lon=95.28650)
+        handle_hitung_rute_osm_riil(origin_lat=5.56080, origin_lon=95.28650, db_path=db_path)
     )
     assert ok_res["ok"] is True
     assert ok_res["data"]["distance_km"] > 0.1
@@ -279,7 +281,7 @@ def test_hitung_rute_osm_riil_valid_and_validation_bounds():
     assert ok_res["data"]["target_shelter"] == "TDMRC_Ulee_Lheue"
 
     oob_res = json.loads(
-        handle_hitung_rute_osm_riil(origin_lat=-6.2000, origin_lon=106.8166)
+        handle_hitung_rute_osm_riil(origin_lat=-6.2000, origin_lon=106.8166, db_path=db_path)
     )
     assert oob_res["ok"] is False
     assert oob_res["error"]["code"] == "VALIDATION_ERROR"
@@ -289,6 +291,7 @@ def test_hitung_rute_osm_riil_valid_and_validation_bounds():
             origin_lat=5.56080,
             origin_lon=95.28650,
             target_shelter_id="Shelter_Palsu",
+            db_path=db_path,
         )
     )
     assert bad_shelter["ok"] is False

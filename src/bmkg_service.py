@@ -75,7 +75,7 @@ def fetch_latest_bmkg_earthquake(timeout: float = 5.0) -> Dict[str, Any]:
     try:
         req = urllib.request.Request(
             BMKG_AUTOGEMPA_URL,
-            headers={"User-Agent": "BPBD-Banda-Aceh-Copilot/1.0"},
+            headers={"User-Agent": "BPBD-Banda-Aceh-Pusdalops/1.0"},
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))

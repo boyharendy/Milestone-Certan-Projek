@@ -37,3 +37,9 @@ data/*.graphml
 # File lokal internal kelompok (jangan di-commit)
 pembagian.md
 T03_Milestone3_Vector_Knowledge_Base_Search.pdf
+
+# Berkas kunci sementara Microsoft Word / Office
+~$*
+
+# Dokumen tugas dari dosen (salinan lokal)
+T05_Milestone5_Interactive_Web_Dashboard.pdf
