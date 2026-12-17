@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 SAFE_OOD_REFUSAL_TEMPLATE = (
     "Maaf, informasi yang Anda tanyakan tidak ditemukan di dalam korpus dokumen "
@@ -57,11 +57,23 @@ class GroundingReport:
         }
 
 
+CARRIED_SOURCES_TOOL = "sumber_terverifikasi_sebelumnya"
+"""Pseudo-tool name for RAG sources verified in earlier turns of the same conversation."""
+
+
+def carried_sources_observation(chunks: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Wrap previously verified RAG chunks so follow-up answers may cite them without a new search."""
+    results = [dict(c) for c in chunks or () if c.get("source_file") and isinstance(c.get("page_number"), int)]
+    if not results:
+        return None
+    return {"tool_name": CARRIED_SOURCES_TOOL, "ok": True, "data": {"status": "accepted", "results": results}}
+
+
 def extract_allowed_citations(observations: Sequence[Dict[str, Any]]) -> Tuple[CitationRef, ...]:
     """Collect unique (source_file, page_number) pairs observed from accepted RAG outputs."""
     allowed: Dict[Tuple[str, int], CitationRef] = {}
     for obs in observations:
-        if obs.get("tool_name") != "cari_dokumen_sop" or not obs.get("ok"):
+        if obs.get("tool_name") not in ("cari_dokumen_sop", CARRIED_SOURCES_TOOL) or not obs.get("ok"):
             continue
         data = obs.get("data") or {}
         if data.get("status") != "accepted":
@@ -104,7 +116,9 @@ def verify_grounding(answer_text: str, observations: Sequence[Dict[str, Any]]) -
     cited = extract_cited_sources(answer_text)
 
     rag_obs = [o for o in observations if o.get("tool_name") == "cari_dokumen_sop" and o.get("ok")]
-    other_ok_obs = [o for o in observations if o.get("tool_name") != "cari_dokumen_sop" and o.get("ok")]
+    other_ok_obs = [
+        o for o in observations if o.get("tool_name") not in ("cari_dokumen_sop", CARRIED_SOURCES_TOOL) and o.get("ok")
+    ]
     has_rag_accepted = any((o.get("data") or {}).get("status") == "accepted" for o in rag_obs)
     has_rag_rejected = any((o.get("data") or {}).get("status") == "rejected_out_of_domain" for o in rag_obs)
     has_rag_rejected_only = bool(has_rag_rejected and not has_rag_accepted and not other_ok_obs)

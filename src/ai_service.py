@@ -1,7 +1,7 @@
 """Module AI Service (Dual-Mode: Cloud Gemini + Local/Offline Fallback).
 
 Modul ini dirancang agar:
-1. Pengguna dengan API Key dapat menggunakan Google Gemini Cloud (gemini-2.5-flash).
+1. Pengguna dengan API Key dapat menggunakan Google Gemini Cloud (gemini-3.5-flash-lite).
 2. Pengguna tanpa API Key (rekan tim yang clone repo atau memakai model lokal)
    tetap bisa menjalankan sistem tanpa error (graceful fallback).
 """
@@ -38,7 +38,7 @@ class AIService:
             self.api_key = api_key.strip()
         else:
             self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        self.model_name = (model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")).strip()
+        self.model_name = (model_name or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")).strip()
         
         self.client = None
         self.mode = "OFFLINE_HEURISTIC"  # Default fallback
