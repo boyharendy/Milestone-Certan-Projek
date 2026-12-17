@@ -4,7 +4,26 @@ Repositori ini mengembangkan prototipe sistem pendukung keputusan mitigasi dan e
 - **Milestone 1:** Memodelkan jaringan evakuasi sebagai graf dan membandingkan *Uniform Cost Search* (UCS) dengan *A\** Search.
 - **Milestone 2:** Mengimplementasikan *Genetic Algorithm* (GA) untuk mengoptimasi alokasi titik bahaya kepada armada evakuasi dan shelter berdasarkan matriks waktu tempuh OSMnx.
 - **Milestone 3:** Membangun memori semantik perusahaan (*Enterprise Knowledge Base*) menggunakan basis data vektor persisten **ChromaDB**, model **Sentence-Transformers** multilingual, dan **True Hybrid Search** (`Dense + BM25`) berbasis ambang batas untuk menolak kueri di luar domain (*out-of-domain*).
-- **Milestone 4:** Mengorkestrasi agen otonom **ReAct (`Thought → Action → Observation`)** berbasis **Google GenAI SDK** yang terhubung ke server alat standar **FastMCP (*stdio*)**, basis data operasional **SQLite**, solver **A\*** & **GA**, memori **ChromaDB**, serta mekanisme **self-correction** dan **verifikasi sitasi anti-halusinasi** via CLI *(integrasi UI Web interaktif direncanakan pada Milestone 5)*.
+- **Milestone 4:** Mengorkestrasi agen otonom **ReAct (`Thought → Action → Observation`)** berbasis **Google GenAI SDK** yang terhubung ke server alat standar **FastMCP (*stdio*)**, basis data operasional **SQLite**, solver **A\*** & **GA**, memori **ChromaDB**, serta mekanisme **self-correction** dan **verifikasi sitasi anti-halusinasi**.
+- **Milestone 5:** Mengemas seluruh subsistem (Milestone 1–4) ke dalam **Dashboard Web Interaktif Gradio (`app.py`, `src/ui/`)** bertema gelap **Pusdalops BPBD Banda Aceh** (bingkai gelap radius 34px, rel ikon 92px, beranda terpusat dengan orb, percakapan 2/3 + Inspektor AI 1/3, navigasi bawah di ponsel), lengkap dengan *streaming* respons bertahap, accordion `<details>` jejak penalaran ReAct, inspektor sitasi *grounding* interaktif, matriks status 9 alat MCP *real-time*, memori percakapan *multi-turn*, peta vektor SVG Banda Aceh, dan gerbang persetujuan operator (*Human-in-the-Loop*).
+
+---
+
+## Arsitektur Sistem Terpadu
+
+```mermaid
+flowchart TB
+    User["Petugas Pusdalops PB BPBD"] --> WebUI["app.py · Dashboard Gradio (desain Pusdalops gelap)"]
+    WebUI --> Bridge["src/ui/backend_bridge.py (ChatService + OpsService)"]
+    Bridge --> ReAct["src/agent_core.py + react_loop.py (Gemini ReAct + Multi-Turn + HITL Gate)"]
+    Bridge --> DirectTools["Tab Peta, Optimasi GA, Basis Pengetahuan & Telemetri"]
+    ReAct <-->|"JSON-RPC stdio (Persisten)"| MCP["src/mcp_server.py · 9 Alat FastMCP + Pydantic"]
+    MCP --> Grounding["src/grounding.py (Audit Sitasi & OOD Safe Refusal)"]
+    MCP --> M1["M1: UCS & A* Search (graph_model.py, search.py)"]
+    MCP --> M2["M2: GA Armada & Peta OSM (ga_solver.py, osm_router.py)"]
+    MCP --> M3["M3: Hybrid RAG ChromaDB + BM25 (1.616 chunks)"]
+    MCP --> DB["SQLite Operasional (6 Shelter, 8 Armada, Log) + BMKG TEWS"]
+```
 
 ---
 
@@ -42,9 +61,17 @@ Milestone/
 │   ├── Milestone 3/
 │   │   ├── laporan_milestone_3.md      # Laporan teknis, studi ablasi, & evaluasi IR Milestone 3
 │   │   └── Dokumen/                    # 10 Dokumen PDF resmi korpus kebencanaan
-│   └── Milestone 4/
-│       ├── Grup18-Tugas04.docx         # Laporan formal monokrom Milestone 4 (format Word kampus)
-│       └── laporan_milestone_4.md      # Laporan teknis & transkrip ReAct + FastMCP Milestone 4
+│   ├── Milestone 4/
+│   │   ├── Grup18-Tugas04.docx / .pdf  # Laporan formal monokrom Milestone 4 (format Word kampus)
+│   │   └── laporan_milestone_4.md      # Laporan teknis & transkrip ReAct + FastMCP Milestone 4
+│   └── Milestone 5/
+│       ├── Grup18-Tugas05.docx / .pdf  # Laporan resmi Milestone 5 (7 bab sesuai rubrik, 16 gambar)
+│       ├── laporan_milestone_5.md      # Ringkasan teknis Dashboard Web Gradio Milestone 5
+│       ├── naskah_video_demo.md        # Naskah video demo ≤ 3 menit (adegan, narasi, pemetaan rubrik)
+│       ├── gambar/                     # Tangkapan layar aplikasi untuk laporan (g01–g17)
+│       └── Desain-UI/                  # Referensi desain antarmuka Pusdalops
+├── assets/
+│   └── orb.png                         # Tekstur orb beranda (WebGL + cadangan CSS)
 ├── data/
 │   ├── bpbd_operations.db              # SQLite operasional BPBD (6 shelter, 8 armada, road_closures, logs)
 │   ├── distance_matrix.json            # Matriks waktu tempuh 5 titik bahaya ke 6 shelter riil (OSM)
@@ -76,7 +103,27 @@ Milestone/
 │   │   ├── evaluation.py               # 20 kueri uji, metrik IR (P@K, R@K, MRR, MAP), & ablasi chunking
 │   │   ├── indexer.py                  # Batch indexing pipeline (1.616 chunks bersih)
 │   │   └── retriever.py                # True Hybrid Search (Dense + BM25) & thresholding
-│   ├── agent_core.py                   # Modul agen ReAct, loop guard, self-correction, & CLI
+│   ├── agent_core.py                   # Pembungkus LLM Gemini ReAct & entrypoint CLI
+│   ├── react_loop.py                   # Loop ReAct asinkron, event streaming, & gerbang HITL
+│   ├── react_types.py                  # Dataclass trace ReAct, pembangun prompt, & riwayat multi-turn
+│   ├── ui/                             # Komponen Antarmuka Web Gradio (Milestone 5)
+│   │   ├── backend_bridge.py           # Fasade layanan terpadu Web UI
+│   │   ├── chat_service.py             # Streaming ReAct, FastMCP stdio persisten, & HITL
+│   │   ├── ops_service.py              # Layanan live SQLite, blokade jalan, lapangan, RAG, & BMKG
+│   │   ├── route_ops.py                # Orkestrator rute UCS/A* OSM 25k simpul, geocoder, & koridor GA
+│   │   ├── real_map.py                 # Peta interaktif Leaflet.js (Esri Dark Canvas, Street, OSM, & Satelit)
+│   │   ├── spatial_map.py              # Fallback peta vektor SVG Banda Aceh tahan offline
+│   │   ├── labels.py                   # Pemetaan label Bahasa Indonesia alami bebas garis bawah (`_`)
+│   │   ├── cards.py                    # Header breadcrumb + penanda Mode simulasi, beranda (orb), pintasan, & daftar status 9 alat MCP
+│   │   ├── components.py               # Kartu HTML aman XSS (<details>, sitasi, status kosong jujur, & ops)
+│   │   ├── tabs.py                     # Pembangun ruang kerja navigasi nyata OSM & korpus Hybrid RAG
+│   │   ├── ops_tab.py                  # Panel pemantauan blokade jalan, armada, lapangan, & log SQLite
+│   │   ├── mcp_manager.py              # Manajer sesi FastMCP stdio persisten per event loop
+│   │   ├── geolocation.py              # Pengambil lokasi GPS peramban untuk rute
+│   │   ├── icons.py                    # Ikon garis SVG antarmuka
+│   │   ├── theme.py                    # Tema Gradio 6, tipografi Plus Jakarta Sans, & perakitan lapisan CSS/JS
+│   │   ├── chat_styles.py, motion.py, polish.py, glass.py  # Lapisan gaya percakapan, gerak, & kaca
+│   │   └── liquid.py                   # Lapisan Liquid Glass: latar aurora, orb WebGL, kotak pesan, kapsul, transisi
 │   ├── assets/logo_itdel.png           # Logo resmi Institut Teknologi Del untuk sampul laporan
 │   ├── benchmark_agent.py              # Evaluator live 6 skenario end-to-end Milestone 4
 │   ├── benchmark.py                    # Benchmark GA & analisis sensitivitas parameter
@@ -87,22 +134,33 @@ Milestone/
 │   ├── docx_helpers.py                 # Helper XML python-docx untuk laporan akademik monokrom
 │   ├── ga_solver.py                    # Solver Genetic Algorithm & indikator kelayakan
 │   ├── generate_milestone4_docx.py     # Generator laporan resmi Milestone 4 (Grup18-Tugas04.docx)
+│   ├── generate_milestone5_docx.py     # Generator laporan resmi Milestone 5 (Grup18-Tugas05.docx + PDF)
+│   ├── capture_milestone5_screenshots.py # Pengambil tangkapan layar laporan dari aplikasi yang berjalan
 │   ├── graph_model.py                  # Representasi graf evakuasi Banda Aceh
 │   ├── grounding.py                    # Verifikator sitasi RAG & guardrail penolakan OOD
 │   ├── heuristics.py                   # Heuristik Euclidean untuk A*
 │   ├── mcp_client.py                   # Klien MCP stdio asinkron persisten
 │   ├── mcp_schemas.py                  # Skema validasi Pydantic v2 untuk seluruh alat MCP
 │   ├── mcp_server.py                   # Server alat FastMCP (9 alat operasional & geospasial)
-│   ├── osm_router.py                   # Router jalan raya asli OSM dari koordinat GPS sembarang
+│   ├── geocoding.py                    # Resolver alamat Banda Aceh (GPS, jalan lokal OSM, & Nominatim)
+│   ├── osm_router.py                   # Router jalan raya OSM, matriks GA live, & koridor armada riil
+│   ├── osm_search.py                   # UCS vs A* Haversine (heapq) pada graf 25.497 simpul Banda Aceh
 │   ├── search.py                       # Algoritma pencarian UCS dan A*
 │   ├── visualize.py                    # Visualisasi kinerja graf Milestone 1
 │   ├── visualize_map.py                # Visualisasi rute evakuasi peta riil
 │   └── visualize_milestone4.py         # Generator diagram, grafik KPI, & tangkapan terminal M4
-├── tests/                              # Suite Pengujian Otomatis (123 Unit Tests)
+├── tests/                              # Suite Pengujian Otomatis (173 Unit Tests)
+│   ├── test_ui_labels_and_shell.py     # Pengujian label, token desain, beranda Liquid Glass, font, & reduced motion
+│   ├── test_token_streaming_and_agency.py # Pengujian streaming token, tombol Hentikan, status agen, & sesi MCP
+│   ├── test_geolocation_feature.py     # Pengujian lokasi GPS peramban untuk rute
 │   ├── test_agent_core.py              # Pengujian ReAct loop, self-correction, & grounding verifier
 │   ├── test_bpbd_db.py                 # Pengujian skema SQLite, seed 6 shelter, & transaksi atomik
 │   ├── test_mcp_server.py              # Pengujian 9 handler FastMCP & roundtrip MCP stdio riil
 │   ├── test_milestone4_docx.py         # Pengujian validasi format monokrom formal Grup18-Tugas04.docx
+│   ├── test_milestone5_docx.py         # Pengujian format, bab rubrik, gambar, & daftar isi laporan Milestone 5
+│   ├── test_real_world_upgrade.py      # Pengujian peta Leaflet nyata, UCS/A* OSM 25k, geocoder, & DB live
+│   ├── test_ui_backend.py              # Pengujian streaming, HITL, komponen <details>/sitasi, & solver bridge
+│   ├── test_app_gradio.py              # Pengujian Gradio 6 gr.Blocks, tema, & alur FastMCP stdio nyata
 │   ├── test_real_map_and_bmkg.py       # Pengujian router OSM Banda Aceh & feed gempa BMKG live
 │   ├── test_pdf_parser.py              # Pengujian parser teks, normalisasi, & pemindaian rekursif
 │   ├── test_chunker.py                 # Pengujian recursive chunking & overlap
@@ -112,7 +170,8 @@ Milestone/
 │   ├── test_data_loader.py             # Pengujian matriks jarak dan peta
 │   ├── test_search.py                  # Pengujian model graf dan optimalitas UCS/A*
 │   └── test_solver.py                  # Pengujian operator dan penalti GA
-├── pyproject.toml                      # Konfigurasi proyek dan dependensi uv
+├── pyproject.toml                      # Konfigurasi proyek dan dependensi uv (termasuk gradio)
+├── app.py                              # Aplikasi Web Interaktif Gradio Milestone 5 (python app.py)
 ├── uv.lock                             # Versi dependensi terkunci
 └── README.md
 ```
@@ -196,7 +255,7 @@ Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` pada 2
 - **Protokol Nyata:** `MCPToolClient` terhubung ke `src.mcp_server` lewat transport resmi **MCP `stdio`** JSON-RPC.
 
 ### 2. Agen ReAct, Self-Correction, & Grounding Verifier (`agent_core.py`, `grounding.py`)
-- **Siklus Penalaran:** `Thought → Action → Action Input → Observation` otonom dengan loop breaker panggilan duplikat, batas iterasi (`max_steps=8`), dan fallback model otomatis (`gemini-2.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.5-flash`).
+- **Siklus Penalaran:** `Thought → Action → Action Input → Observation` otonom dengan loop breaker panggilan duplikat, batas iterasi (`max_steps=8`), dan fallback model otomatis (`gemini-3.5-flash-lite` sebagai default berlatensi rendah → `gemini-3.5-flash`).
 - **Self-Correction Otonom:** Saat server MCP mengembalikan error terstruktur (`INVALID_NODE`, `INFEASIBLE_ALLOCATION`), agen membaca saran perbaikan dan mengoreksi argumen pada langkah berikutnya (termasuk inspeksi armada `READY` di SQLite).
 - **Anti-Halusinasi:** `verify_grounding` mengaudit setiap `[Sumber: <file>, Hal. <n>]` terhadap observasi RAG dan menerapkan penolakan aman otomatis bila hasil RAG berstatus `rejected_out_of_domain`.
 - **Antarmuka CLI & Rencana Lanjutan:** Milestone 4 difokuskan pada orkestrasi backend, server alat FastMCP, dan eksekusi CLI (`src/agent_core.py`); pembangunan antarmuka web interaktif akan dikerjakan pada **Milestone 5**.
@@ -216,6 +275,16 @@ Pengujian benchmark dieksekusi melalui skrip `src/benchmark_retrieval.py` pada 2
 
 ---
 
+## Milestone 5: Dashboard Web Interaktif Gradio & Sistem Operasional Nyata (`app.py`, `src/ui/`)
+
+1. **Antarmuka Liquid Glass Pusdalops BPBD Banda Aceh:** Tema gelap dengan satu latar aurora animasi (navy `#070B16`, aksen `#15C8FF`/`#65E4FF`, cahaya biru `#12548B`, teal `#087D80`, ungu `#433B86`) dan huruf **Plus Jakarta Sans** (cadangan Segoe UI saat offline). Beranda hanya berisi orb WebGL yang bereaksi terhadap status agen, pertanyaan *"Apa yang bisa saya bantu?"*, kotak pesan kaca, dan tiga kapsul pintasan (*Kriteria TES*, *Rute terblokir*, *Tugaskan armada*) dengan tooltip. Setelah pesan pertama, orb berubah menjadi avatar asisten, kotak pesan pindah ke bawah, dan **Inspektor AI** (referensi dokumen, jejak ReAct, status 9 alat MCP) masuk dari kanan. Rel ikon dengan indikator aktif menjadi navigasi bawah di bawah `900px`; animasi hanya memakai `transform`/`opacity`, berhenti saat tab tersembunyi, dan menghormati `prefers-reduced-motion`. Data operasional tetap ditandai **Mode simulasi**, dan rute tidak pernah diklaim pasti aman.
+2. **Transparansi Penuh & Streaming Token Nyata:** Mengalirkan progres langkah alat MCP secara real-time dan mengalirkan jawaban akhir token demi token langsung dari Gemini (`generate_content_stream` + dekoder JSON parsial), lengkap dengan *accordion* `<details>` jejak penalaran `Thought → Action → Observation`, panel **Inspeksi Kutipan Sumber Terhubung** interaktif, serta label status langsung 9 alat MCP (`Berjalan`, `Selesai · N ms`, `Koreksi`, `Menunggu Persetujuan`, `Ditolak Operator`).
+3. **Sesi Multi-Turn, Human-in-the-Loop & Tombol Hentikan:** Menjaga konteks percakapan antargiliran (kutipan terverifikasi giliran sebelumnya ikut diverifikasi pada pertanyaan lanjutan), strip status agen `aria-live`, tombol **Hentikan** untuk membatalkan agen kapan saja, serta gerbang persetujuan operator sebelum eksekusi penulisan transaksi evakuasi ke basis data SQLite.
+4. **Peta Interaktif Real-World & Sinkronisasi SQLite Penuh:** Menggunakan peta Leaflet interaktif multi-layer (*Esri Dark Canvas*, *Esri Peta Jalan Lengkap*, *OpenStreetMap*, *Citra Satelit*) dengan *fallback* offline otomatis, **UCS vs A\* Haversine (`heapq`) langsung pada jaringan jalan Banda Aceh riil (`25.497` simpul OSM)**, pencarian alamat/nama jalan lokal (`src/geocoding.py`), pengelolaan blokade jalan GPS (`blocked_zones`) & kondisi lapangan (`hazard_demands`, status shelter/armada) yang langsung menggerakkan router OSM, GA koridor armada, serta alat FastMCP.
+5. **Berkas Laporan Resmi:** [docs/Milestone 5/Grup18-Tugas05.pdf](docs/Milestone%205/Grup18-Tugas05.pdf) dan [docs/Milestone 5/Grup18-Tugas05.docx](docs/Milestone%205/Grup18-Tugas05.docx) (7 bab sesuai rubrik, 17 tangkapan layar aplikasi di [docs/Milestone 5/gambar](docs/Milestone%205/gambar), panduan menjalankan, dan skenario video demo ≤ 3 menit), serta ringkasan [docs/Milestone 5/laporan_milestone_5.md](docs/Milestone%205/laporan_milestone_5.md).
+
+---
+
 ## Prasyarat dan Cara Menjalankan
 
 ### Prasyarat Sistem
@@ -230,11 +299,11 @@ cd Milestone-Certan-Projek
 uv sync
 ```
 
-### 2. Menjalankan Seluruh Pengujian Otomatis (123 Unit Tests)
+### 2. Menjalankan Seluruh Pengujian Otomatis (173 Unit Tests)
 ```powershell
 uv run pytest -v
 ```
-*Hasil: 123 passed (mencakup seluruh modul fungsional Milestone 1–4 serta validasi sitasi rentang & format laporan formal).*
+*Hasil: 173 passed (mencakup seluruh modul fungsional Milestone 1–5, peta Leaflet nyata, UCS/A* OSM 25.497 simpul, geocoding jalan lokal, akordeon penalaran & sitasi interaktif, penerusan ambang OOD `τ`, pengaman input kosong/None, serta validasi PDF laporan resmi `Grup18-Tugas05.pdf`).*
 
 Untuk pengujian khusus modul Milestone 3:
 ```powershell
@@ -288,6 +357,44 @@ uv run python -m src.knowledge_base.indexer --reset
   uv run python -m src.visualize_milestone4
   uv run python -m src.generate_milestone4_docx
   ```
+
+### 8. Meluncurkan Dashboard Web Interaktif Gradio (Milestone 5)
+
+**a. Siapkan kunci API** (sekali saja). Salin `.env.example` menjadi `.env`, lalu isi `GEMINI_API_KEY` dari [Google AI Studio](https://aistudio.google.com/apikey):
+```powershell
+Copy-Item .env.example .env
+```
+```ini
+GEMINI_API_KEY="kunci-anda"
+GEMINI_MODEL="gemini-3.5-flash-lite"
+```
+
+**b. Jalankan dashboard:**
+```powershell
+uv run python app.py
+```
+atau, bila virtualenv sudah aktif (`.venv\Scripts\activate`):
+```powershell
+python app.py
+```
+
+**c. Buka** `http://127.0.0.1:7860` di peramban. Bila port 7860 sedang dipakai, aplikasi otomatis berpindah ke port kosong berikutnya dan mencetak alamatnya (mis. `http://127.0.0.1:7861`). Tunggu sampai header menampilkan **MCP terhubung**, lalu pilih pintasan atau ketik pertanyaan. Hentikan server dengan `Ctrl+C`.
+
+- Tanpa `GEMINI_API_KEY`, percakapan agen menampilkan pesan yang jelas; peta, GA, basis pengetahuan, dan audit log tetap berjalan.
+- Pemuatan pertama memanaskan server FastMCP, indeks ChromaDB, dan graf OSM di latar belakang, jadi kueri pertama bisa sedikit lebih lambat.
+- Setelah memperbarui kode, muat ulang paksa peramban dengan `Ctrl+F5`.
+- Font Plus Jakarta Sans dimuat dari Google Fonts; tanpa internet tampilan memakai Segoe UI.
+- Bila basis data masih berisi blokade simulasi, optimasi armada menandai zona terisolasi *Perlu Tindakan Manual*. Hapus blokade atau gunakan **Reset data simulasi** di menu **Operasional & Log**.
+
+Untuk membuat ulang dokumen laporan Word & PDF Milestone 5 (membutuhkan Microsoft Word untuk ekspor PDF; tutup dulu berkas .docx bila sedang dibuka):
+```powershell
+uv run python -m src.generate_milestone5_docx
+```
+
+Untuk mengambil ulang tangkapan layar laporan dari aplikasi yang sedang berjalan (membutuhkan Google Chrome/Edge dan `GEMINI_API_KEY`; langkah HITL menekan **Tolak** sehingga basis data tidak berubah):
+```powershell
+uv run python -m src.capture_milestone5_screenshots
+```
 
 ---
 

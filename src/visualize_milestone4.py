@@ -361,9 +361,7 @@ def generate_all_visuals(scratch_dir: Path | None = None) -> List[Path]:
 
 
 if __name__ == "__main__":
-    default_scratch = Path(
-        r"C:\Users\boyha\.gemini\antigravity\brain\437b2a58-a140-4307-bc7e-8f96f95c7ea3\scratch"
-    )
-    created = generate_all_visuals(default_scratch)
+    # Optional terminal transcripts (term_agent_cli.txt, term_pytest.txt) for the CLI screenshots.
+    created = generate_all_visuals(OUTPUT_DIR / "terminal_logs")
     for p in created:
         print("GENERATED:", p)
